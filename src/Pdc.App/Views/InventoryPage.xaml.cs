@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -11,21 +12,31 @@ namespace Pdc.App.Views;
 public sealed partial class InventoryPage : Page
 {
     private readonly AppState _state = AppState.Current;
-    private readonly DispatcherTimer _autoRefresh = new() { Interval = TimeSpan.FromSeconds(15) };
+    private readonly DispatcherTimer _autoRefresh = new() { Interval = TimeSpan.FromSeconds(5) };
+    // The selected guest's own live numbers (the cluster-wide list only changes every ~10 s on the node).
+    private readonly DispatcherTimer _live = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool _liveBusy;
+    private bool _wasBusy;
     private string _typeFilter = "all";
     private Guest? _selected;
     private bool _selectedIsWindows;
+    // Rows stay put between refreshes and are patched in place, so the list doesn't re-animate every 15 s.
+    private readonly ObservableCollection<Grid> _rows = [];
 
     public InventoryPage()
     {
         InitializeComponent();
+        GuestList.ItemsSource = _rows;
         _autoRefresh.Tick += async (_, _) => await _state.RefreshAsync();
+        _live.Tick += async (_, _) => await RefreshSelectedAsync();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         _state.InventoryChanged += OnInventoryChanged;
+        _state.TasksChanged += OnInventoryChanged;
         _autoRefresh.Start();
+        _live.Start();
         ProfileCrumb.Text = _state.Profile?.ToString() ?? "";
         SetChip("all");
         Render();
@@ -34,10 +45,38 @@ public sealed partial class InventoryPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         _state.InventoryChanged -= OnInventoryChanged;
+        _state.TasksChanged -= OnInventoryChanged;
         _autoRefresh.Stop();
+        _live.Stop();
     }
 
-    private void OnInventoryChanged(object? sender, EventArgs e) => Render();
+    private void OnInventoryChanged(object? sender, EventArgs e)
+    {
+        Render();
+        if (sender is AppState && e == EventArgs.Empty && _wasBusy) _ = RefreshSelectedAsync(); // a task ended: look now
+    }
+
+    // Live status beats the cluster list, which can lag ~10 s behind (the node broadcasts every 10 s).
+    private readonly Dictionary<int, (string Status, DateTime At)> _liveStatus = [];
+
+    private Guest WithLive(Guest g) =>
+        _liveStatus.TryGetValue(g.VmId, out var l) && DateTime.UtcNow - l.At < TimeSpan.FromSeconds(15) ? g with { Status = l.Status } : g;
+
+    private async Task RefreshSelectedAsync()
+    {
+        if (_selected is not { } g || _state.Client is not { } client || _liveBusy) return;
+        _liveBusy = true;
+        try
+        {
+            var fresh = await client.GetGuestStatusAsync(g);
+            _liveStatus[fresh.VmId] = (fresh.Status, DateTime.UtcNow);
+            if (_selected?.VmId != fresh.VmId) return;
+            ShowDetail(fresh);
+            if (fresh.Status != g.Status) Render(); // the row catches up too
+        }
+        catch { /* the next tick tries again; the list refresh reports real failures */ }
+        finally { _liveBusy = false; }
+    }
 
     // ---------------------------------------------------------------- rendering
 
@@ -60,15 +99,43 @@ public sealed partial class InventoryPage : Page
 
         var filtered = Filter(guests).ToList();
         var keep = _selected?.VmId;
-        var items = filtered.Select(g => BuildRow(new GuestRow(g))).ToList();
-        GuestList.ItemsSource = items;
+        SyncRows(filtered);
         CountText.Text = $"{filtered.Count} / {guests.Count}";
         EmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (keep is not null && items.FirstOrDefault(i => ((GuestRow)i.Tag).Guest.VmId == keep) is { } item)
-            GuestList.SelectedItem = item;
+        if (keep is not null && _rows.FirstOrDefault(i => RowOf(i).Guest.VmId == keep) is { } item)
+        {
+            if (!ReferenceEquals(GuestList.SelectedItem, item)) GuestList.SelectedItem = item;
+            else if (_selected is { } sel && (RowOf(item).Busy is not null || _wasBusy))
+                ShowDetail(sel); // a task started or ended; the live numbers come from RefreshSelectedAsync
+        }
         else
             ShowDetail(null);
+    }
+
+    private static GuestRow RowOf(Grid row) => (GuestRow)row.Tag;
+
+    /// <summary>Brings the list in line with the guests, moving rows rather than recreating them.</summary>
+    private void SyncRows(List<Guest> guests)
+    {
+        for (var i = 0; i < guests.Count; i++)
+        {
+            var g = WithLive(guests[i]);
+            var at = -1;
+            for (var j = i; j < _rows.Count; j++)
+                if (RowOf(_rows[j]).Guest.VmId == g.VmId) { at = j; break; }
+
+            var busy = _state.RunningTaskFor(g.VmId)?.Title;
+            if (at < 0) _rows.Insert(i, BuildRow(new GuestRow(g, busy)));
+            else
+            {
+                if (at != i) _rows.Move(at, i);
+                var row = new GuestRow(g, busy);
+                if (row.Signature != RowOf(_rows[i]).Signature) FillRow(_rows[i], row);
+                else _rows[i].Tag = row; // keep the latest data for the detail panel
+            }
+        }
+        while (_rows.Count > guests.Count) _rows.RemoveAt(_rows.Count - 1);
     }
 
     /// <summary>
@@ -77,7 +144,16 @@ public sealed partial class InventoryPage : Page
     /// </summary>
     private static Grid BuildRow(GuestRow r)
     {
-        var grid = new Grid { Padding = new Thickness(2, 8, 2, 8), ColumnSpacing = 12, Tag = r };
+        var grid = new Grid { Padding = new Thickness(2, 8, 2, 8), ColumnSpacing = 12 };
+        FillRow(grid, r);
+        return grid;
+    }
+
+    private static void FillRow(Grid grid, GuestRow r)
+    {
+        grid.Tag = r;
+        grid.Children.Clear();
+        grid.ColumnDefinitions.Clear();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -101,7 +177,6 @@ public sealed partial class InventoryPage : Page
         status.Children.Add(new TextBlock { Text = r.StatusText, FontSize = 12, Foreground = r.StatusBrush });
         Grid.SetColumn(status, 2);
         grid.Children.Add(status);
-        return grid;
     }
 
     /// <summary>A segmented bar: one segment per item (lit when on), or a proportional bar for large counts.</summary>
@@ -165,6 +240,7 @@ public sealed partial class InventoryPage : Page
 
     private async void ShowDetail(Guest? g)
     {
+        var sameGuest = g is not null && _selected?.VmId == g.VmId;
         _selected = g;
         NoSelection.Visibility = g is null ? Visibility.Visible : Visibility.Collapsed;
         Detail.Visibility = g is null ? Visibility.Collapsed : Visibility.Visible;
@@ -197,16 +273,22 @@ public sealed partial class InventoryPage : Page
         TextConsoleLabel.Text = isCt ? "pct console" : "Serial console";
         foreach (var b in new[] { BtnEnter, BtnTextConsole, BtnSsh, BtnRdp, BtnSpice, BtnWeb })
             b.IsEnabled = running;
-        BtnStart.IsEnabled = !running && !g.IsTemplate;
-        BtnShutdown.IsEnabled = running;
-        BtnReboot.IsEnabled = running;
+        var task = _state.RunningTaskFor(g.VmId);
+        _wasBusy = task is not null;
+        BusyPanel.Visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
+        BusyRing.IsActive = task is not null;
+        BusyText.Text = task is null ? "" : $"{task.Title}: {GuestRow.BusyVerb(task.Title)}";
+        // Power buttons wait for the running task; Stop stays available to kill a hung start or shutdown.
+        BtnStart.IsEnabled = !running && !g.IsTemplate && task is null;
+        BtnShutdown.IsEnabled = running && task is null;
+        BtnReboot.IsEnabled = running && task is null;
         MenuStop.IsEnabled = running;
 
-        _selectedIsWindows = false;
+        if (!sameGuest) _selectedIsWindows = false; // a refresh of the same guest keeps what we know
         UpdatePrimary();
 
         // Windows VMs get Remote Desktop as their main action.
-        if (!isCt && _state.Client is { } client)
+        if (!isCt && !sameGuest && _state.Client is { } client)
         {
             try
             {

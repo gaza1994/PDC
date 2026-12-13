@@ -30,6 +30,8 @@ public sealed class AppState
     public event EventHandler? InventoryChanged;
     /// <summary>Raised on the UI thread with (title, message, isError) for the status bar.</summary>
     public event Action<string, string, bool>? Notify;
+    /// <summary>Raised on the UI thread when a task starts or ends (for busy indicators).</summary>
+    public event EventHandler? TasksChanged;
 
     private AppState()
     {
@@ -59,6 +61,7 @@ public sealed class AppState
         Client = null;
         Guests = [];
         Nodes = [];
+        Tasks.Clear();
     }
 
     public void Info(string title, string message) => Notify?.Invoke(title, message, false);
@@ -97,6 +100,53 @@ public sealed class AppState
 
     // ---------------------------------------------------------------- tasks
 
+    /// <summary>The running task for a guest, if there is one (from PDC or anywhere else).</summary>
+    public TrackedTask? RunningTaskFor(int vmid) =>
+        Tasks.FirstOrDefault(t => t.IsRunning && t.GuestId == vmid && !IsConsoleTask(t.Type));
+
+    /// <summary>Console and shell sessions show in history but don't make a guest "busy".</summary>
+    public static bool IsConsoleTask(string type) => type is "vncproxy" or "vncshell" or "termproxy" or "spiceproxy" or "spiceshell";
+
+    private bool _syncing;
+
+    /// <summary>
+    /// Merges the cluster's task history (what the web UI's Tasks panel shows) into Activity:
+    /// tasks started before PDC opened, or from the web UI, and the latest state of running ones.
+    /// </summary>
+    public async Task SyncTasksAsync()
+    {
+        if (Client is null || _syncing) return;
+        _syncing = true;
+        try
+        {
+            var history = await Client.GetClusterTasksAsync();
+            var changed = false;
+            foreach (var t in history)
+            {
+                if (Tasks.FirstOrDefault(x => x.Upid == t.Upid) is { } known)
+                {
+                    if (known.IsRunning && !t.IsRunning) { known.Apply(t); changed = true; }
+                }
+                else
+                {
+                    InsertTask(TrackedTask.FromHistory(t));
+                    if (t.IsRunning) changed = true;
+                }
+            }
+            if (changed) TasksChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch { /* history is a nicety; needs Sys.Audit */ }
+        finally { _syncing = false; }
+    }
+
+    /// <summary>Newest first.</summary>
+    private void InsertTask(TrackedTask task)
+    {
+        var i = 0;
+        while (i < Tasks.Count && Tasks[i].Started > task.Started) i++;
+        Tasks.Insert(i, task);
+    }
+
     /// <summary>
     /// Starts a PVE task, tracks it in the Activity list, waits for it (without blocking the UI)
     /// and refreshes the inventory when it ends. Returns true if the task succeeded.
@@ -122,9 +172,13 @@ public sealed class AppState
             return true;
         }
 
-        var task = new TrackedTask(title, PveClient.NodeFromUpid(upid), upid);
-        Tasks.Insert(0, task);
-        Info(title, "Started");
+        var task = Tasks.FirstOrDefault(t => t.Upid == upid);
+        if (task is null)
+        {
+            task = new TrackedTask(title, PveClient.NodeFromUpid(upid), upid, DateTime.Now, client.Username ?? "");
+            InsertTask(task);
+        }
+        TasksChanged?.Invoke(this, EventArgs.Empty); // the guest shows it's busy; no toast needed
         PveTaskStatus s;
         try { s = await client.WaitForTaskAsync(task.Node, upid); }
         catch (Exception ex) { s = new PveTaskStatus("stopped", ex.Message); }
@@ -132,8 +186,9 @@ public sealed class AppState
         task.IsRunning = false;
         task.Succeeded = s.Succeeded;
         task.Status = s.Succeeded ? "OK" : s.ExitStatus ?? "failed";
-        if (s.Succeeded) Info(title, "Finished");
+        if (s.Succeeded) Info(title, "Done");
         else Error(title, s.ExitStatus ?? "Failed");
+        TasksChanged?.Invoke(this, EventArgs.Empty);
         await RefreshAsync();
         return s.Succeeded;
     }

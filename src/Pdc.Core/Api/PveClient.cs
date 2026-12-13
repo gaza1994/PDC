@@ -47,8 +47,10 @@ public sealed class PveClient : IDisposable
     private static HttpClient CreateHttp(HttpMessageHandler handler, ServerProfile profile) => new(handler)
     {
         BaseAddress = new Uri($"{profile.BaseUrl}/api2/json/"),
-        Timeout = TimeSpan.FromSeconds(30),
+        Timeout = Timeout.InfiniteTimeSpan, // per request instead: API calls 30 s, uploads as long as they take
     };
+
+    private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(30);
 
     // ---------------------------------------------------------------- auth
 
@@ -162,7 +164,22 @@ public sealed class PveClient : IDisposable
         return await SendAsync(req, authenticate: true, ct);
     }
 
-    private async Task<JsonElement> SendAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct)
+    private async Task<JsonElement> SendAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var max = timeout ?? ApiTimeout;
+        if (max != Timeout.InfiniteTimeSpan) limit.CancelAfter(max);
+        try
+        {
+            return await SendCoreAsync(req, authenticate, limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The node didn't answer within {max.TotalSeconds:0} seconds.");
+        }
+    }
+
+    private async Task<JsonElement> SendCoreAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct)
     {
         if (authenticate)
         {
@@ -331,6 +348,63 @@ public sealed class PveClient : IDisposable
         }
     }
 
+    /// <summary>Recent tasks across the cluster, newest first: what the web UI's task list shows.</summary>
+    public async Task<IReadOnlyList<PveTaskInfo>> GetClusterTasksAsync(CancellationToken ct = default)
+    {
+        var data = await GetAsync("cluster/tasks", ct: ct);
+        return data.EnumerateArray().Select(e =>
+        {
+            var end = Long(e, "endtime");
+            return new PveTaskInfo
+            {
+                Upid = Str(e, "upid") ?? "",
+                Node = Str(e, "node") ?? "",
+                Type = Str(e, "type") ?? "",
+                Id = Str(e, "id") ?? "",
+                User = Str(e, "user") ?? "",
+                Started = DateTimeOffset.FromUnixTimeSeconds(Long(e, "starttime")).LocalDateTime,
+                Ended = end > 0 ? DateTimeOffset.FromUnixTimeSeconds(end).LocalDateTime : null,
+                ExitStatus = end > 0 ? Str(e, "status") ?? "unknown" : null,
+            };
+        }).Where(t => t.Upid.Length > 0).OrderByDescending(t => t.Started).ToList();
+    }
+
+    /// <summary>A guest's live state (status/current), merged into what the inventory already knows.</summary>
+    public async Task<Guest> GetGuestStatusAsync(Guest g, CancellationToken ct = default)
+    {
+        var e = await GetAsync($"{GuestPath(g)}/status/current", ct: ct);
+        var disk = Long(e, "disk");
+        return g with
+        {
+            Status = Str(e, "status") ?? g.Status,
+            Name = Str(e, "name") ?? g.Name,
+            Cpu = Dbl(e, "cpu"),
+            MaxCpu = Int(e, "cpus") is > 0 and var c ? c : g.MaxCpu,
+            Mem = Long(e, "mem"),
+            MaxMem = Long(e, "maxmem") is > 0 and var m ? m : g.MaxMem,
+            Disk = disk > 0 ? disk : g.Disk,
+            MaxDisk = Long(e, "maxdisk") is > 0 and var d ? d : g.MaxDisk,
+            Uptime = Long(e, "uptime"),
+        };
+    }
+
+    /// <summary>A node's live CPU, memory and uptime (nodes/{node}/status).</summary>
+    public async Task<NodeInfo> GetNodeStatusAsync(NodeInfo n, CancellationToken ct = default)
+    {
+        var e = await GetAsync($"nodes/{n.Name}/status", ct: ct);
+        var mem = e.TryGetProperty("memory", out var m) ? m : default;
+        var cpus = e.TryGetProperty("cpuinfo", out var ci) ? Int(ci, "cpus") : 0;
+        return n with
+        {
+            Status = "online",
+            Cpu = Dbl(e, "cpu"),
+            MaxCpu = cpus > 0 ? cpus : n.MaxCpu,
+            Mem = mem.ValueKind == JsonValueKind.Object ? Long(mem, "used") : n.Mem,
+            MaxMem = mem.ValueKind == JsonValueKind.Object && Long(mem, "total") > 0 ? Long(mem, "total") : n.MaxMem,
+            Uptime = Long(e, "uptime"),
+        };
+    }
+
     /// <summary>The node a UPID belongs to: "UPID:node:pid:...".</summary>
     public static string NodeFromUpid(string upid)
     {
@@ -339,6 +413,77 @@ public sealed class PveClient : IDisposable
     }
 
     // ---------------------------------------------------------------- storage, templates, network
+
+    /// <summary>Removes an ISO, template or other volume. Returns a UPID, or "" when the node did it at once.</summary>
+    public async Task<string> DeleteVolumeAsync(string node, string storage, string volId, CancellationToken ct = default)
+        => Upid(await DeleteAsync($"nodes/{node}/storage/{storage}/content/{Uri.EscapeDataString(volId)}", ct: ct));
+
+    /// <summary>The container template catalogue (what `pveam available` lists).</summary>
+    public async Task<IReadOnlyList<ApplianceInfo>> GetAppliancesAsync(string node, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/aplinfo", ct: ct);
+        return data.EnumerateArray().Select(e => new ApplianceInfo(
+                Str(e, "template") ?? "", Str(e, "section") ?? "", Str(e, "os") ?? "", Str(e, "version") ?? "",
+                Str(e, "headline") ?? Str(e, "description") ?? ""))
+            .Where(a => a.Template.Length > 0)
+            .OrderBy(a => a.Section == "system" ? 0 : 1).ThenBy(a => a.Template).ToList();
+    }
+
+    /// <summary>Downloads a catalogue template to a storage (`pveam download`). Returns the task UPID.</summary>
+    public async Task<string> DownloadApplianceAsync(string node, string storage, string template, CancellationToken ct = default)
+        => Upid(await PostAsync($"nodes/{node}/aplinfo", new Dictionary<string, string?> { ["storage"] = storage, ["template"] = template }, ct));
+
+    /// <summary>File name and size the node sees at a URL, to fill in the download form.</summary>
+    public async Task<(string? FileName, long Size)> QueryUrlAsync(string node, string url, CancellationToken ct = default)
+    {
+        var e = await GetAsync($"nodes/{node}/query-url-metadata", new Dictionary<string, string?> { ["url"] = url, ["verify-certificates"] = "1" }, ct);
+        return (Str(e, "filename"), Long(e, "size"));
+    }
+
+    /// <summary>Has the node fetch a file from a URL into a storage. content: iso | vztmpl. Returns the task UPID.</summary>
+    public async Task<string> DownloadUrlAsync(string node, string storage, string content, string url, string fileName,
+        string? checksum = null, string? checksumAlgorithm = null, CancellationToken ct = default)
+        => Upid(await PostAsync($"nodes/{node}/storage/{storage}/download-url", new Dictionary<string, string?>
+        {
+            ["content"] = content,
+            ["url"] = url,
+            ["filename"] = fileName,
+            ["checksum"] = string.IsNullOrWhiteSpace(checksum) ? null : checksum.Trim(),
+            ["checksum-algorithm"] = string.IsNullOrWhiteSpace(checksum) ? null : checksumAlgorithm,
+            ["verify-certificates"] = "1",
+        }, ct));
+
+    /// <summary>Uploads a local file (ISO or template) to a storage. Reports progress 0..1. Returns the task UPID.</summary>
+    public async Task<string> UploadAsync(string node, string storage, string content, string filePath,
+        IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        await using var file = File.OpenRead(filePath);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(content), "content");
+        var part = new ProgressStreamContent(file, progress);
+        part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(part, "filename", Path.GetFileName(filePath));
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"nodes/{node}/storage/{storage}/upload") { Content = form };
+        return Upid(await SendAsync(req, authenticate: true, ct, Timeout.InfiniteTimeSpan));
+    }
+
+    private sealed class ProgressStreamContent(Stream stream, IProgress<double>? progress) : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream target, System.Net.TransportContext? context)
+        {
+            var buffer = new byte[1 << 20];
+            long sent = 0, total = stream.Length;
+            int n;
+            while ((n = await stream.ReadAsync(buffer)) > 0)
+            {
+                await target.WriteAsync(buffer.AsMemory(0, n));
+                sent += n;
+                progress?.Report(total == 0 ? 1 : (double)sent / total);
+            }
+        }
+
+        protected override bool TryComputeLength(out long length) { length = stream.Length; return true; }
+    }
 
     public async Task<IReadOnlyList<StorageInfo>> GetStoragesAsync(string node, string? content = null, CancellationToken ct = default)
     {
@@ -351,8 +496,8 @@ public sealed class PveClient : IDisposable
     public async Task<IReadOnlyList<StorageItem>> GetStorageContentAsync(string node, string storage, string content, CancellationToken ct = default)
     {
         var data = await GetAsync($"nodes/{node}/storage/{storage}/content", new Dictionary<string, string?> { ["content"] = content }, ct);
-        return data.EnumerateArray().Select(e => new StorageItem(Str(e, "volid") ?? "", Str(e, "format") ?? "", Long(e, "size")))
-            .OrderBy(i => i.VolId).ToList();
+        return data.EnumerateArray().Select(e => new StorageItem(Str(e, "volid") ?? "", Str(e, "format") ?? "", Long(e, "size"), Long(e, "ctime")))
+            .OrderBy(i => i.FileName, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public async Task<IReadOnlyList<string>> GetBridgesAsync(string node, CancellationToken ct = default)
@@ -483,19 +628,19 @@ public sealed class PveClient : IDisposable
             : null;
 
     private static int Int(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v)
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
             ? v.ValueKind == JsonValueKind.Number ? (int)v.GetDouble()
               : int.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0
             : 0;
 
     private static long Long(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v)
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
             ? v.ValueKind == JsonValueKind.Number ? (long)v.GetDouble()
               : long.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? l : 0
             : 0;
 
     private static double Dbl(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
 
     public void Dispose() => _http.Dispose();
 }

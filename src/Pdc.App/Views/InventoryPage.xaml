@@ -171,6 +171,14 @@
                         <TextBlock x:Name="NameText" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
                         <TextBlock x:Name="HostText" Style="{StaticResource PdcLabel}" />
                         <TextBlock x:Name="UptimeText" Style="{StaticResource PdcLabel}" FontSize="12" />
+                        <!-- Shown while a task (start, shutdown, clone...) is running on this guest -->
+                        <Border x:Name="BusyPanel" Visibility="Collapsed" Background="{StaticResource PdcAccentSubtleBrush}"
+                                CornerRadius="8" Padding="12,9">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <ProgressRing x:Name="BusyRing" Width="16" Height="16" IsActive="False" />
+                                <TextBlock x:Name="BusyText" VerticalAlignment="Center" Foreground="{StaticResource PdcAccentBrush}" />
+                            </StackPanel>
+                        </Border>
                         <Rectangle Height="1" Fill="{StaticResource PdcBorderBrush}" />
 
                         <!-- Primary console action -->

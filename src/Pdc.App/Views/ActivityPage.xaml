@@ -14,7 +14,7 @@
         <StackPanel Spacing="4">
             <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
             <TextBlock Text="Activity" Style="{StaticResource PdcPageTitle}" />
-            <TextBlock Text="Tasks started from PDC in this session. Select one to see its log." Style="{StaticResource PdcLabel}" />
+            <TextBlock Text="Recent tasks across the cluster, from PDC, the web UI or anywhere else. Select one to see its log." Style="{StaticResource PdcLabel}" />
         </StackPanel>
 
         <Border Grid.Row="1" Style="{StaticResource PdcCard}" Padding="6">
@@ -33,13 +33,13 @@
                                     <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" />
                                     <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource PdcMono}" />
                                 </StackPanel>
-                                <TextBlock Grid.Column="2" Text="{x:Bind Status, Mode=OneWay}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="2" Text="{x:Bind Status, Mode=OneWay}" Foreground="{x:Bind StatusBrush, Mode=OneWay}" VerticalAlignment="Center"
                                            Style="{StaticResource PdcMono}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-                <TextBlock x:Name="EmptyText" Text="Nothing yet. Start, stop, create or clone a guest and it shows up here."
+                <TextBlock x:Name="EmptyText" Text="No tasks yet. Anything started on the cluster shows up here."
                            Style="{StaticResource PdcLabel}" Margin="14" />
             </Grid>
         </Border>

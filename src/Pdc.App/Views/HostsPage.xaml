@@ -40,21 +40,21 @@
                                     </StackPanel>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                    <Ellipse Width="6" Height="6" Fill="{x:Bind StatusBrush}" VerticalAlignment="Center" />
-                                    <TextBlock Text="{x:Bind Status}" FontSize="12" Foreground="{x:Bind StatusBrush}" />
+                                    <Ellipse Width="6" Height="6" Fill="{x:Bind StatusBrush, Mode=OneWay}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{x:Bind Status, Mode=OneWay}" FontSize="12" Foreground="{x:Bind StatusBrush, Mode=OneWay}" />
                                 </StackPanel>
                             </Grid>
                             <Grid>
                                 <TextBlock Text="CPU" Style="{StaticResource PdcLabel}" FontSize="12" />
-                                <TextBlock Text="{x:Bind CpuText}" Style="{StaticResource PdcMono}" HorizontalAlignment="Right" />
+                                <TextBlock Text="{x:Bind CpuText, Mode=OneWay}" Style="{StaticResource PdcMono}" HorizontalAlignment="Right" />
                             </Grid>
-                            <ProgressBar Value="{x:Bind CpuPercent}" Maximum="100" />
+                            <ProgressBar Value="{x:Bind CpuPercent, Mode=OneWay}" Maximum="100" />
                             <Grid>
                                 <TextBlock Text="Memory" Style="{StaticResource PdcLabel}" FontSize="12" />
-                                <TextBlock Text="{x:Bind MemText}" Style="{StaticResource PdcMono}" HorizontalAlignment="Right" />
+                                <TextBlock Text="{x:Bind MemText, Mode=OneWay}" Style="{StaticResource PdcMono}" HorizontalAlignment="Right" />
                             </Grid>
-                            <ProgressBar Value="{x:Bind MemPercent}" Maximum="100" />
-                            <TextBlock Text="{x:Bind Summary}" Style="{StaticResource PdcLabel}" FontSize="12" />
+                            <ProgressBar Value="{x:Bind MemPercent, Mode=OneWay}" Maximum="100" />
+                            <TextBlock Text="{x:Bind Summary, Mode=OneWay}" Style="{StaticResource PdcLabel}" FontSize="12" />
                             <Grid ColumnSpacing="6" Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -62,7 +62,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button Style="{StaticResource PdcPrimaryButton}" Tag="{x:Bind Name}" Click="Shell_Click" IsEnabled="{x:Bind IsOnline}">
+                                <Button Style="{StaticResource PdcPrimaryButton}" Tag="{x:Bind Name}" Click="Shell_Click" IsEnabled="{x:Bind IsOnline, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon Glyph="&#xE756;" FontSize="13" />
                                         <TextBlock Text="Open shell" />

@@ -55,11 +55,35 @@ public sealed record PveTaskStatus(string Status, string? ExitStatus)
     public bool Succeeded => !IsRunning && ExitStatus == "OK";
 }
 
+/// <summary>A task from the cluster's task history (/cluster/tasks), running or finished.</summary>
+public sealed record PveTaskInfo
+{
+    public required string Upid { get; init; }
+    public required string Node { get; init; }
+    public string Type { get; init; } = "";
+    public string Id { get; init; } = "";
+    public string User { get; init; } = "";
+    public DateTime Started { get; init; }
+    public DateTime? Ended { get; init; }
+    /// <summary>Exit status ("OK", an error, or "WARNINGS: n"); null while running.</summary>
+    public string? ExitStatus { get; init; }
+
+    public bool IsRunning => Ended is null && ExitStatus is null;
+    public bool Succeeded => !IsRunning && (ExitStatus == "OK" || ExitStatus?.StartsWith("WARNINGS", StringComparison.Ordinal) == true);
+}
+
 public sealed record Snapshot(string Name, string Description, long? SnapTime, string? Parent);
 
 public sealed record StorageInfo(string Storage, string Type, string Content, long Avail, long Total);
 
-public sealed record StorageItem(string VolId, string Format, long Size);
+public sealed record StorageItem(string VolId, string Format, long Size, long CreatedUnix = 0)
+{
+    /// <summary>"local:iso/debian-12.iso" → "debian-12.iso".</summary>
+    public string FileName => VolId[(VolId.LastIndexOf('/') + 1)..] is { Length: > 0 } f ? f : VolId[(VolId.IndexOf(':') + 1)..];
+}
+
+/// <summary>A container template from the node's catalogue (pveam available).</summary>
+public sealed record ApplianceInfo(string Template, string Section, string Os, string Version, string Headline);
 
 public sealed class LoginResult
 {

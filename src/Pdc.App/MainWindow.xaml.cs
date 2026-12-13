@@ -16,6 +16,7 @@ public sealed partial class MainWindow : Window
     {
         ["inventory"] = typeof(InventoryPage),
         ["hosts"] = typeof(HostsPage),
+        ["images"] = typeof(ImagesPage),
         ["activity"] = typeof(ActivityPage),
         ["settings"] = typeof(SettingsPage),
     };
@@ -37,13 +38,18 @@ public sealed partial class MainWindow : Window
         state.Notify += ShowToast;
         state.Tasks.CollectionChanged += (_, _) => UpdateActivityBadge();
         _toastTimer.Tick += (_, _) => { Toast.IsOpen = false; _toastTimer.Stop(); };
+        // Task history and progress, from PDC and anywhere else (web UI, other users, backups).
+        _taskTimer.Tick += async (_, _) => await AppState.Current.SyncTasksAsync();
 
         AddHotkeys();
         ShowLogin();
     }
 
+    private readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+
     public void ShowLogin()
     {
+        _taskTimer.Stop();
         Sidebar.Visibility = Visibility.Collapsed;
         SidebarColumn.Width = new GridLength(0);
         ContentFrame.Navigate(typeof(LoginPage));
@@ -56,13 +62,15 @@ public sealed partial class MainWindow : Window
         var p = AppState.Current.Profile!;
         SessionText.Text = $"{AppState.Current.Client!.Username} @ {p}";
         Navigate("inventory");
+        _ = AppState.Current.SyncTasksAsync();
+        _taskTimer.Start();
     }
 
     public void Navigate(string key)
     {
         if (!_pages.TryGetValue(key, out var type)) return;
         if (ContentFrame.CurrentSourcePageType != type) ContentFrame.Navigate(type);
-        foreach (var b in new[] { NavInventory, NavHosts, NavActivity, NavSettings })
+        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavActivity, NavSettings })
         {
             var selected = (string)b.Tag == key;
             b.Background = selected ? (Brush)Application.Current.Resources["PdcAccentSubtleBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -82,16 +90,16 @@ public sealed partial class MainWindow : Window
     {
         Toast.Title = title;
         Toast.Message = message;
-        Toast.Severity = isError ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
+        Toast.Severity = isError ? InfoBarSeverity.Error : InfoBarSeverity.Success;
         Toast.IsOpen = true;
         _toastTimer.Stop();
-        _toastTimer.Interval = TimeSpan.FromSeconds(isError ? 10 : 4);
+        _toastTimer.Interval = TimeSpan.FromSeconds(isError ? 10 : 3);
         _toastTimer.Start();
     }
 
     private void UpdateActivityBadge()
     {
-        var running = AppState.Current.Tasks.Count(t => t.IsRunning);
+        var running = AppState.Current.Tasks.Count(t => t.IsRunning && !AppState.IsConsoleTask(t.Type));
         foreach (var t in AppState.Current.Tasks) t.PropertyChanged -= TaskChanged;
         foreach (var t in AppState.Current.Tasks) t.PropertyChanged += TaskChanged;
         ActivityBadge.Visibility = running > 0 ? Visibility.Visible : Visibility.Collapsed;
