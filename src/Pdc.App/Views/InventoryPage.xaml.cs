@@ -254,8 +254,9 @@ public sealed partial class InventoryPage : Page
         UptimeText.Visibility = g.IsRunning ? Visibility.Visible : Visibility.Collapsed;
 
         var running = g.IsRunning;
-        StatusText.Text = g.IsTemplate ? "template" : g.Status;
-        StatusText.Foreground = GuestRow.Res(running ? "PdcRunningBrush" : "PdcStoppedBrush");
+        var row = new GuestRow(g);
+        StatusText.Text = row.StatusText;
+        StatusText.Foreground = row.StatusBrush;
         StatusDot.Fill = StatusText.Foreground;
         StatusPill.Background = running ? GuestRow.Res("PdcRunningSubtleBrush") : GuestRow.Res("PdcSurfaceHoverBrush");
 
@@ -274,15 +275,29 @@ public sealed partial class InventoryPage : Page
         foreach (var b in new[] { BtnEnter, BtnTextConsole, BtnSsh, BtnRdp, BtnSpice, BtnWeb })
             b.IsEnabled = running;
         var task = _state.RunningTaskFor(g.VmId);
-        _wasBusy = task is not null;
-        BusyPanel.Visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
-        BusyRing.IsActive = task is not null;
-        BusyText.Text = task is null ? "" : $"{task.Title}: {GuestRow.BusyVerb(task.Title)}";
-        // Power buttons wait for the running task; Stop stays available to kill a hung start or shutdown.
-        BtnStart.IsEnabled = !running && !g.IsTemplate && task is null;
-        BtnShutdown.IsEnabled = running && task is null;
-        BtnReboot.IsEnabled = running && task is null;
-        MenuStop.IsEnabled = running;
+        // A node lock (backup, migrate, snapshot...) blocks power actions; the node refuses them until it ends.
+        // "suspended" is the exception: a hibernated VM, which Start resumes.
+        var locked = g.IsLocked && g.Lock != "suspended";
+        _wasBusy = task is not null || locked;
+        var why = task is not null ? $"{task.Title}: {GuestRow.BusyVerb(task.Title)}"
+            : locked ? LockExplanation(g)
+            : g.IsPaused ? "Paused: the VM is running but its CPUs are stopped. Resume carries on where it left off."
+            : null;
+        BusyPanel.Visibility = why is null ? Visibility.Collapsed : Visibility.Visible;
+        BusyRing.IsActive = task is not null || locked;
+        BusyRing.Visibility = BusyRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        BusyText.Text = why ?? "";
+        BusyText.TextWrapping = TextWrapping.Wrap;
+
+        // Paused VMs get Resume in Start's place; Shutdown/Reboot can't reach a paused guest OS.
+        var paused = g.IsPaused && !locked;
+        var idle = task is null && !locked;
+        BtnStart.Content = paused ? "Resume" : "Start";
+        BtnStart.Tag = paused ? "resume" : "start";
+        BtnStart.IsEnabled = idle && !g.IsTemplate && (!running || paused);
+        BtnShutdown.IsEnabled = idle && running && !paused;
+        BtnReboot.IsEnabled = idle && running && !paused;
+        MenuStop.IsEnabled = running && !locked; // Stop still rescues a hung start or shutdown
 
         if (!sameGuest) _selectedIsWindows = false; // a refresh of the same guest keeps what we know
         UpdatePrimary();
@@ -301,11 +316,20 @@ public sealed partial class InventoryPage : Page
         }
     }
 
+    private static string LockExplanation(Guest g) => g.Lock switch
+    {
+        "backup" => "Backup in progress. The node has locked this guest (and may pause it) until the backup finishes. Power controls come back after that.",
+        "migrate" => "Migrating to another node. Power controls come back when it lands.",
+        _ => $"{char.ToUpper(GuestRow.LockVerb(g.Lock)[0])}{GuestRow.LockVerb(g.Lock)[1..]} The node has locked this guest until that finishes.",
+    };
+
     private void UpdatePrimary()
     {
         if (_selected is not { } g) return;
+        PrimaryAction.IsEnabled = !(g.IsLocked && g.Lock != "suspended" && (!g.IsRunning || g.IsPaused));
         PrimaryActionText.Text = g.IsTemplate ? "Clone template"
-            : !g.IsRunning ? "Start"
+            : g.IsPaused ? "Resume"
+            : !g.IsRunning ? (g.Lock == "suspended" ? "Resume (from hibernation)" : "Start")
             : g.Type == GuestType.Lxc ? "Enter container  (pct enter)"
             : _selectedIsWindows ? "Remote Desktop"
             : "Open console (SPICE)";
@@ -359,6 +383,7 @@ public sealed partial class InventoryPage : Page
     {
         if (_selected is not { } g) return;
         if (g.IsTemplate) { await GuestDialogs.CloneAsync(XamlRoot, g); return; }
+        if (g.IsPaused) { await Power(g, "resume"); return; }
         if (!g.IsRunning) { await Power(g, "start"); return; }
         if (g.Type == GuestType.Lxc) await _state.EnterContainerAsync(g);
         else if (_selectedIsWindows) await _state.RdpToGuestAsync(g);

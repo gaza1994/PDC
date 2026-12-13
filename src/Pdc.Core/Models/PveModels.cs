@@ -30,7 +30,15 @@ public sealed record Guest
     public long Uptime { get; init; }
     public string Tags { get; init; } = "";
 
+    /// <summary>Set while the node holds a lock on the guest: backup, migrate, snapshot, clone, create, rollback...</summary>
+    public string Lock { get; init; } = "";
+    /// <summary>The VM's QEMU state (running, paused, suspended...); "" when unknown or for containers.</summary>
+    public string QmpStatus { get; init; } = "";
+
     public bool IsRunning => Status == "running";
+    public bool IsLocked => Lock.Length > 0;
+    /// <summary>Running as far as the node is concerned, but the CPU is stopped (paused, or suspended to RAM).</summary>
+    public bool IsPaused => IsRunning && QmpStatus is "paused" or "suspended" or "prelaunch";
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"{VmId}" : $"{VmId} ({Name})";
 }
 

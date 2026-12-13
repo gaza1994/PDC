@@ -16,8 +16,23 @@ public sealed class GuestRow(Guest guest, string? busy = null)
     public Brush IconBrush => Res(Guest.Type == GuestType.Lxc ? "PdcLxcBrush" : "PdcAccentBrush");
     /// <summary>The running task's name ("Start VM 101") while the guest is busy.</summary>
     public string? Busy { get; } = busy;
-    public string StatusText => Busy is not null ? BusyVerb(Busy) : Guest.IsTemplate ? "template" : Guest.Status;
-    public Brush StatusBrush => Res(Busy is not null ? "PdcAccentBrush" : Guest.IsRunning ? "PdcRunningBrush" : "PdcStoppedBrush");
+    public string StatusText => Busy is not null ? BusyVerb(Busy)
+        : Guest.IsLocked ? LockVerb(Guest.Lock)
+        : Guest.IsPaused ? "paused"
+        : Guest.IsTemplate ? "template" : Guest.Status;
+    public Brush StatusBrush => Res(Busy is not null || (Guest.IsLocked && Guest.Lock != "suspended") ? "PdcAccentBrush"
+        : Guest.IsPaused ? "PdcLxcBrush"
+        : Guest.IsRunning ? "PdcRunningBrush" : "PdcStoppedBrush");
+
+    /// <summary>What a node lock means, as a status: "backup" → "backing up…".</summary>
+    internal static string LockVerb(string lockName) => lockName switch
+    {
+        "backup" => "backing up…", "migrate" => "migrating…", "snapshot" => "snapshotting…",
+        "snapshot-delete" => "deleting snapshot…", "rollback" => "rolling back…", "clone" => "cloning…",
+        "create" => "creating…", "disk" => "moving disk…", "suspending" => "hibernating…", "suspended" => "hibernated",
+        "copy" => "copying…", "mounted" => "disk mounted",
+        _ => $"locked ({lockName})",
+    };
 
     /// <summary>"Start VM 101" → "starting…".</summary>
     internal static string BusyVerb(string task)
@@ -33,7 +48,7 @@ public sealed class GuestRow(Guest guest, string? busy = null)
     }
 
     /// <summary>Everything the row shows; when it is unchanged the row needn't be redrawn.</summary>
-    public string Signature => $"{Name}|{Subtitle}|{Glyph}|{StatusText}|{Guest.Type}|{Guest.IsRunning}|{Busy}";
+    public string Signature => $"{Name}|{Subtitle}|{Glyph}|{StatusText}|{Guest.Type}|{Guest.IsRunning}|{Busy}|{Guest.Lock}|{Guest.QmpStatus}";
 
     internal static Brush Res(string key) => (Brush)Application.Current.Resources[key];
 }

@@ -267,6 +267,7 @@ public sealed class PveClient : IDisposable
                 MaxDisk = Long(e, "maxdisk"),
                 Uptime = Long(e, "uptime"),
                 Tags = Str(e, "tags") ?? "",
+                Lock = Str(e, "lock") ?? "",
             });
         }
         return list.OrderBy(g => g.VmId).ToList();
@@ -385,6 +386,8 @@ public sealed class PveClient : IDisposable
             Disk = disk > 0 ? disk : g.Disk,
             MaxDisk = Long(e, "maxdisk") is > 0 and var d ? d : g.MaxDisk,
             Uptime = Long(e, "uptime"),
+            Lock = Str(e, "lock") ?? "",
+            QmpStatus = Str(e, "qmpstatus") ?? "",
         };
     }
 

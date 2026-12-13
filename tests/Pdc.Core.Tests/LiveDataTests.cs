@@ -73,4 +73,25 @@ public class LiveDataTests
         Assert.Equal(title, TaskNames.Describe(type, id));
         Assert.Equal(guest, TaskNames.GuestId(id));
     }
+
+    [Fact]
+    public async Task Backup_lock_and_paused_state_are_read()
+    {
+        var (c, h) = LoggedIn();
+        h.On("GET", Api + "nodes/pve1/qemu/108/status/current",
+            """{"data":{"status":"running","qmpstatus":"paused","lock":"backup","cpus":4,"maxmem":8,"uptime":5}}""");
+        var g = await c.GetGuestStatusAsync(new Guest { Type = GuestType.Qemu, VmId = 108, Node = "pve1" }, TestContext.Current.CancellationToken);
+        Assert.True(g.IsLocked);
+        Assert.Equal("backup", g.Lock);
+        Assert.True(g.IsPaused);
+    }
+
+    [Theory]
+    [InlineData("running", "running", false)]
+    [InlineData("running", "paused", true)]
+    [InlineData("running", "suspended", true)]
+    [InlineData("stopped", "paused", false)]
+    [InlineData("running", "", false)]
+    public void Paused_means_running_with_cpus_stopped(string status, string qmp, bool paused) =>
+        Assert.Equal(paused, new Guest { Type = GuestType.Qemu, VmId = 1, Node = "n", Status = status, QmpStatus = qmp }.IsPaused);
 }
