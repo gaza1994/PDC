@@ -1,0 +1,264 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Pdc.Core.Api;
+using Pdc.Core.Launchers;
+using Pdc.Core.Terminal;
+using Pdc.Core.Models;
+using Pdc.Core.Storage;
+using Pdc.App.Views;
+
+namespace Pdc.App.Services;
+
+/// <summary>Everything the pages share: the connection, inventory, tasks and launchers.</summary>
+public sealed class AppState
+{
+    public static AppState Current { get; } = new();
+
+    public ProfileStore Store { get; } = new();
+    public AppSettings Settings { get; private set; }
+    public ToolLocator Tools { get; private set; }
+    public ConsoleLauncher Launcher { get; private set; }
+
+    public PveClient? Client { get; private set; }
+    public ServerProfile? Profile => Client?.Profile;
+
+    public IReadOnlyList<Guest> Guests { get; private set; } = [];
+    public IReadOnlyList<NodeInfo> Nodes { get; private set; } = [];
+    public ObservableCollection<TrackedTask> Tasks { get; } = [];
+
+    /// <summary>Raised on the UI thread after the inventory changes.</summary>
+    public event EventHandler? InventoryChanged;
+    /// <summary>Raised on the UI thread with (title, message, isError) for the status bar.</summary>
+    public event Action<string, string, bool>? Notify;
+
+    private AppState()
+    {
+        Settings = Store.Load();
+        Tools = ToolLocator.Detect(Settings.RemoteViewerPath, Settings.PreferWindowsTerminal);
+        Launcher = new ConsoleLauncher(Tools);
+    }
+
+    public void SaveSettings()
+    {
+        Store.Save(Settings);
+        Tools = ToolLocator.Detect(Settings.RemoteViewerPath, Settings.PreferWindowsTerminal);
+        Launcher = new ConsoleLauncher(Tools);
+    }
+
+    public void SetClient(PveClient client)
+    {
+        Client?.Dispose();
+        Client = client;
+        Settings.LastProfileId = client.Profile.Id;
+        SaveSettings();
+    }
+
+    public void Disconnect()
+    {
+        Client?.Dispose();
+        Client = null;
+        Guests = [];
+        Nodes = [];
+    }
+
+    public void Info(string title, string message) => Notify?.Invoke(title, message, false);
+    public void Error(string title, string message) => Notify?.Invoke(title, message, true);
+
+    // ---------------------------------------------------------------- inventory
+
+    public async Task RefreshAsync()
+    {
+        if (Client is null) return;
+        try
+        {
+            var guests = Client.GetGuestsAsync();
+            var nodes = Client.GetNodesAsync();
+            Guests = await guests;
+            Nodes = await nodes;
+            InventoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            Error("Refresh failed", ex.Message);
+        }
+    }
+
+    /// <summary>The guest's current node, re-read from the cluster because guests migrate.</summary>
+    private async Task<Guest> FreshAsync(Guest g)
+    {
+        if (Client is null) return g;
+        try
+        {
+            var all = await Client.GetGuestsAsync();
+            return all.FirstOrDefault(x => x.VmId == g.VmId) ?? g;
+        }
+        catch { return g; }
+    }
+
+    // ---------------------------------------------------------------- tasks
+
+    /// <summary>
+    /// Starts a PVE task, tracks it in the Activity list, waits for it (without blocking the UI)
+    /// and refreshes the inventory when it ends. Returns true if the task succeeded.
+    /// </summary>
+    public async Task<bool> RunTaskAsync(string title, Func<PveClient, Task<string>> start)
+    {
+        if (Client is null) return false;
+        var client = Client;
+        string upid;
+        try
+        {
+            upid = await start(client);
+        }
+        catch (Exception ex)
+        {
+            Error(title, ex.Message);
+            return false;
+        }
+        if (string.IsNullOrEmpty(upid))
+        {
+            // Synchronous API call: already done.
+            await RefreshAsync();
+            return true;
+        }
+
+        var task = new TrackedTask(title, PveClient.NodeFromUpid(upid), upid);
+        Tasks.Insert(0, task);
+        Info(title, "Started");
+        PveTaskStatus s;
+        try { s = await client.WaitForTaskAsync(task.Node, upid); }
+        catch (Exception ex) { s = new PveTaskStatus("stopped", ex.Message); }
+
+        task.IsRunning = false;
+        task.Succeeded = s.Succeeded;
+        task.Status = s.Succeeded ? "OK" : s.ExitStatus ?? "failed";
+        if (s.Succeeded) Info(title, "Finished");
+        else Error(title, s.ExitStatus ?? "Failed");
+        await RefreshAsync();
+        return s.Succeeded;
+    }
+
+    // ---------------------------------------------------------------- consoles
+
+    private SshTarget SshFor(string node)
+    {
+        var ip = Nodes.FirstOrDefault(n => n.Name.Equals(node, StringComparison.OrdinalIgnoreCase))?.Ip;
+        return ConsoleLauncher.ResolveSshTarget(Profile!, node, ip);
+    }
+
+    private void Launch(string what, LaunchCommand cmd)
+    {
+        try
+        {
+            ConsoleLauncher.Start(cmd);
+        }
+        catch (Exception ex)
+        {
+            Error($"Could not open {what}", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Opens a PVE API terminal (what the web UI's Shell button uses) in a native terminal tab.
+    /// Works with the PDC login alone: no SSH keys, nothing to change on the host.
+    /// </summary>
+    private async Task OpenApiTerminalAsync(string what, string apiPath, string title, string? initialInput = null)
+    {
+        try
+        {
+            var session = await Client!.CreateTermSessionAsync(apiPath, title, initialInput);
+            ConsoleLauncher.Start(Launcher.ApiTerminal(TermHandoff.Offer(session), title));
+        }
+        catch (Exception ex)
+        {
+            Error($"Could not open {what}", ex.Message);
+        }
+    }
+
+    /// <summary>API host shell when signed in as root@pam; otherwise SSH (a non-root API shell is only a login prompt).</summary>
+    public void OpenHostShell(string node)
+    {
+        if (Client?.HasRootShell == true)
+            _ = OpenApiTerminalAsync("host shell", $"nodes/{node}/termproxy", node);
+        else
+            Launch("host shell", Launcher.HostShell(SshFor(node), node));
+    }
+
+    public void SetupSshKey(string node) => Launch("SSH key setup", Launcher.SetupSshKey(SshFor(node), node));
+
+    public async Task EnterContainerAsync(Guest ct)
+    {
+        if (ct.Type != GuestType.Lxc) return;
+        var g = await FreshAsync(ct);
+        if (!g.IsRunning) { Error("Enter container", $"CT {g.VmId} is not running."); return; }
+        if (Client?.HasRootShell == true)
+            // Root host shell on the container's node, then straight into the container.
+            // Leaving the container logs out of the host too, which closes the tab. Leading space keeps it
+            // out of the host's shell history.
+            await OpenApiTerminalAsync("container shell", $"nodes/{g.Node}/termproxy", $"CT {g.VmId} {g.Name}".Trim(), $" clear; pct enter {g.VmId}; exit\r");
+        else
+            Launch("container shell", Launcher.EnterContainer(SshFor(g.Node), g));
+    }
+
+    public async Task OpenTextConsoleAsync(Guest guest)
+    {
+        var g = await FreshAsync(guest);
+        // The guest's own console over the API (pct console / qm terminal equivalent): any user with console rights.
+        var title = g.Type == GuestType.Lxc ? $"CT {g.VmId} console" : $"VM {g.VmId} serial";
+        await OpenApiTerminalAsync("console", $"{Pdc.Core.Api.PveClient.GuestPath(g)}/termproxy", title);
+    }
+
+    public async Task SshToGuestAsync(Guest g)
+    {
+        var ip = await FirstIpAsync(g);
+        if (ip is null) return;
+        Launch("SSH", Launcher.GuestSsh(Settings.GuestSshUser, ip, g.Name.Length > 0 ? g.Name : $"{g.VmId}"));
+    }
+
+    public async Task RdpToGuestAsync(Guest g)
+    {
+        var ip = await FirstIpAsync(g);
+        if (ip is null) return;
+        Launch("Remote Desktop", Launcher.Rdp(ip));
+    }
+
+    public async Task OpenSpiceAsync(Guest guest)
+    {
+        if (Client is null) return;
+        if (Tools.RemoteViewer is null)
+        {
+            Error("SPICE viewer missing", "Install it with: winget install RedHat.VirtViewer (or set its path in Settings). Opening the web console instead.");
+            OpenWebConsole(guest);
+            return;
+        }
+        try
+        {
+            var g = await FreshAsync(guest);
+            var vv = ConsoleLauncher.WriteVvFile(await Client.GetSpiceConfigAsync(g));
+            Launch("SPICE viewer", Launcher.Spice(vv));
+        }
+        catch (PveApiException ex)
+        {
+            Error("SPICE unavailable", $"{ex.Message}. The VM may not use a SPICE display (qxl). Opening the web console instead.");
+            OpenWebConsole(guest);
+        }
+    }
+
+    public void OpenWebConsole(Guest g) => Launch("web console", ConsoleLauncher.Browser(ConsoleLauncher.WebConsoleUrl(Profile!, g)));
+
+    private async Task<string?> FirstIpAsync(Guest guest)
+    {
+        if (Client is null) return null;
+        var g = await FreshAsync(guest);
+        if (!g.IsRunning) { Error("No address", $"{g.DisplayName} is not running."); return null; }
+        var ips = await Client.GetGuestIpv4Async(g);
+        if (ips.Count == 0)
+        {
+            Error("No address", g.Type == GuestType.Qemu
+                ? "The QEMU guest agent did not report an IP. Install qemu-guest-agent in the VM and enable the agent option."
+                : "The container did not report an IP.");
+            return null;
+        }
+        return ips[0];
+    }
+}

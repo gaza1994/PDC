@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- pdc-term.exe: run by Windows Terminal; bridges the tab to a PVE API terminal (termproxy). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>pdc-term</AssemblyName>
+    <RootNamespace>Pdc.Term</RootNamespace>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <ApplicationIcon>..\Pdc.App\Assets\pdc.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Pdc.Core\Pdc.Core.csproj" />
+  </ItemGroup>
+</Project>

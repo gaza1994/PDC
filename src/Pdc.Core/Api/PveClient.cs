@@ -1,0 +1,501 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Pdc.Core.Models;
+
+namespace Pdc.Core.Api;
+
+/// <summary>
+/// Thin client for the PVE REST API (https://host:8006/api2/json).
+/// Supports ticket auth (password + optional TOTP, auto-renewed) and API tokens.
+/// </summary>
+public sealed class PveClient : IDisposable
+{
+    private static readonly TimeSpan TicketRenewAfter = TimeSpan.FromMinutes(90);
+
+    private readonly HttpClient _http;
+    private readonly CertificatePinning? _pinning;
+    private readonly ServerProfile _profile;
+
+    private string? _ticket;
+    private string? _csrf;
+    private DateTimeOffset _ticketIssued;
+    private string? _pendingTfaTicket;
+    private string? _apiTokenSecret;
+
+    public ServerProfile Profile => _profile;
+    public string? Username { get; private set; }
+    public bool IsAuthenticated => _ticket is not null || _apiTokenSecret is not null;
+    public bool IsRoot => string.Equals(Username ?? _profile.FullUser, "root@pam", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Production constructor: TOFU certificate pinning against the profile.</summary>
+    public PveClient(ServerProfile profile)
+    {
+        _profile = profile;
+        _pinning = new CertificatePinning(profile.PinnedCertFingerprint);
+        _http = CreateHttp(_pinning.CreateHandler(), profile);
+    }
+
+    /// <summary>Test constructor: custom handler, no pinning.</summary>
+    public PveClient(ServerProfile profile, HttpMessageHandler handler)
+    {
+        _profile = profile;
+        _http = CreateHttp(handler, profile);
+    }
+
+    private static HttpClient CreateHttp(HttpMessageHandler handler, ServerProfile profile) => new(handler)
+    {
+        BaseAddress = new Uri($"{profile.BaseUrl}/api2/json/"),
+        Timeout = TimeSpan.FromSeconds(30),
+    };
+
+    // ---------------------------------------------------------------- auth
+
+    public async Task LoginAsync(string password, CancellationToken ct = default)
+    {
+        var form = new Dictionary<string, string> { ["username"] = _profile.FullUser, ["password"] = password };
+        var result = await PostTicketAsync(form, ct);
+        if (result.NeedTfa == 1)
+        {
+            _pendingTfaTicket = result.Ticket;
+            throw new TotpRequiredException();
+        }
+        ApplyTicket(result);
+    }
+
+    public async Task CompleteTotpAsync(string code, CancellationToken ct = default)
+    {
+        if (_pendingTfaTicket is null) throw new InvalidOperationException("No two-factor login is pending.");
+        var form = new Dictionary<string, string>
+        {
+            ["username"] = _profile.FullUser,
+            ["tfa-challenge"] = _pendingTfaTicket,
+            ["password"] = $"totp:{code.Trim()}",
+        };
+        var result = await PostTicketAsync(form, ct);
+        _pendingTfaTicket = null;
+        ApplyTicket(result);
+    }
+
+    /// <summary>Use an API token (profile.User must be "user@realm!tokenid").</summary>
+    public void UseApiToken(string secret)
+    {
+        _apiTokenSecret = secret;
+        Username = _profile.User.Split('!')[0];
+    }
+
+    /// <summary>
+    /// True when signed in with a root@pam ticket. Only then does the node's API shell start as root
+    /// straight away (anyone else, API tokens included, gets a login prompt).
+    /// </summary>
+    public bool HasRootShell => _ticket is not null && IsRoot;
+
+    /// <summary>Builds what pdc-term needs to open an API terminal at <paramref name="apiPath"/>.</summary>
+    public async Task<Terminal.TermSession> CreateTermSessionAsync(string apiPath, string title, string? initialInput = null, CancellationToken ct = default)
+    {
+        await RenewTicketIfNeededAsync(ct);
+        if (!IsAuthenticated) throw new InvalidOperationException("Not logged in.");
+        return new Terminal.TermSession
+        {
+            BaseUrl = _profile.BaseUrl,
+            ApiPath = apiPath,
+            Title = title,
+            Ticket = _apiTokenSecret is null ? _ticket : null,
+            Csrf = _apiTokenSecret is null ? _csrf : null,
+            TokenAuth = _apiTokenSecret is null ? null : $"{_profile.User}={_apiTokenSecret}",
+            PinnedFingerprint = _profile.PinnedCertFingerprint,
+            InitialInput = initialInput,
+        };
+    }
+
+    private async Task RenewTicketIfNeededAsync(CancellationToken ct)
+    {
+        if (_ticket is null || DateTimeOffset.UtcNow - _ticketIssued < TicketRenewAfter) return;
+        // A valid ticket can be exchanged for a fresh one by passing it as the password.
+        var result = await PostTicketAsync(
+            new Dictionary<string, string> { ["username"] = Username ?? _profile.FullUser, ["password"] = _ticket }, ct);
+        ApplyTicket(result);
+    }
+
+    private void ApplyTicket(LoginResult r)
+    {
+        _ticket = r.Ticket;
+        _csrf = r.CsrfToken;
+        _ticketIssued = DateTimeOffset.UtcNow;
+        Username = r.Username;
+    }
+
+    private async Task<LoginResult> PostTicketAsync(Dictionary<string, string> form, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "access/ticket") { Content = new FormUrlEncodedContent(form) };
+        var data = await SendAsync(req, authenticate: false, ct);
+        return data.Deserialize<LoginResult>() ?? throw new PveApiException(HttpStatusCode.Unauthorized, "Empty login response.");
+    }
+
+    // ---------------------------------------------------------------- core HTTP
+
+    public async Task<JsonElement> GetAsync(string path, IDictionary<string, string?>? query = null, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, path + QueryString(query));
+        return await SendAsync(req, authenticate: true, ct);
+    }
+
+    public async Task<JsonElement> PostAsync(string path, IDictionary<string, string?>? form = null, CancellationToken ct = default)
+        => await SendWithFormAsync(HttpMethod.Post, path, form, ct);
+
+    public async Task<JsonElement> PutAsync(string path, IDictionary<string, string?>? form = null, CancellationToken ct = default)
+        => await SendWithFormAsync(HttpMethod.Put, path, form, ct);
+
+    public async Task<JsonElement> DeleteAsync(string path, IDictionary<string, string?>? query = null, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, path + QueryString(query));
+        return await SendAsync(req, authenticate: true, ct);
+    }
+
+    private async Task<JsonElement> SendWithFormAsync(HttpMethod method, string path, IDictionary<string, string?>? form, CancellationToken ct)
+    {
+        var pairs = (form ?? new Dictionary<string, string?>())
+            .Where(kv => kv.Value is not null)
+            .Select(kv => new KeyValuePair<string, string>(kv.Key, kv.Value!));
+        using var req = new HttpRequestMessage(method, path) { Content = new FormUrlEncodedContent(pairs) };
+        return await SendAsync(req, authenticate: true, ct);
+    }
+
+    private async Task<JsonElement> SendAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct)
+    {
+        if (authenticate)
+        {
+            await RenewTicketIfNeededAsync(ct);
+            if (_apiTokenSecret is not null)
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("PVEAPIToken", $"{_profile.User}={_apiTokenSecret}");
+            }
+            else if (_ticket is not null)
+            {
+                req.Headers.Add("Cookie", $"PVEAuthCookie={Uri.EscapeDataString(_ticket)}");
+                if (req.Method != HttpMethod.Get && _csrf is not null)
+                    req.Headers.Add("CSRFPreventionToken", _csrf);
+            }
+            else
+            {
+                throw new InvalidOperationException("Not logged in.");
+            }
+        }
+
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await _http.SendAsync(req, ct);
+        }
+        catch (HttpRequestException ex) when (_pinning?.LastRejectedFingerprint is { } fp)
+        {
+            throw new UntrustedCertificateException(fp, _pinning.LastRejectedSubject, ex);
+        }
+
+        using (resp)
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var msg = resp.ReasonPhrase ?? resp.StatusCode.ToString();
+                // PVE puts parameter validation errors in "errors".
+                try
+                {
+                    using var errDoc = JsonDocument.Parse(body);
+                    if (errDoc.RootElement.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Object)
+                        msg += ": " + string.Join("; ", errs.EnumerateObject().Select(p => $"{p.Name}: {p.Value}"));
+                    else if (errDoc.RootElement.TryGetProperty("message", out var m))
+                        msg += ": " + m.GetString();
+                }
+                catch (JsonException) { }
+                throw new PveApiException(resp.StatusCode, msg.Trim(), body);
+            }
+            if (string.IsNullOrWhiteSpace(body)) return default;
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("data", out var data) ? data.Clone() : default;
+        }
+    }
+
+    internal static string QueryString(IDictionary<string, string?>? query)
+    {
+        if (query is null || query.Count == 0) return "";
+        var parts = query.Where(kv => kv.Value is not null)
+            .Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value!)}");
+        var qs = string.Join("&", parts);
+        return qs.Length == 0 ? "" : "?" + qs;
+    }
+
+    // ---------------------------------------------------------------- inventory
+
+    public async Task<IReadOnlyList<Guest>> GetGuestsAsync(CancellationToken ct = default)
+    {
+        var data = await GetAsync("cluster/resources", new Dictionary<string, string?> { ["type"] = "vm" }, ct);
+        var list = new List<Guest>();
+        foreach (var e in data.EnumerateArray())
+        {
+            list.Add(new Guest
+            {
+                Type = GuestTypeExtensions.ParseGuestType(Str(e, "type") ?? "qemu"),
+                VmId = Int(e, "vmid"),
+                Node = Str(e, "node") ?? "",
+                Name = Str(e, "name") ?? "",
+                Status = Str(e, "status") ?? "unknown",
+                IsTemplate = Int(e, "template") == 1,
+                Cpu = Dbl(e, "cpu"),
+                MaxCpu = Int(e, "maxcpu"),
+                Mem = Long(e, "mem"),
+                MaxMem = Long(e, "maxmem"),
+                Disk = Long(e, "disk"),
+                MaxDisk = Long(e, "maxdisk"),
+                Uptime = Long(e, "uptime"),
+                Tags = Str(e, "tags") ?? "",
+            });
+        }
+        return list.OrderBy(g => g.VmId).ToList();
+    }
+
+    public async Task<IReadOnlyList<NodeInfo>> GetNodesAsync(CancellationToken ct = default)
+    {
+        var nodesTask = GetAsync("nodes", ct: ct);
+        Dictionary<string, string> ips = new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var status = await GetAsync("cluster/status", ct: ct);
+            foreach (var e in status.EnumerateArray())
+                if (Str(e, "type") == "node" && Str(e, "name") is { } n && Str(e, "ip") is { } ip)
+                    ips[n] = ip;
+        }
+        catch (PveApiException) { /* needs Sys.Audit; fall back to profile host */ }
+
+        var data = await nodesTask;
+        return data.EnumerateArray().Select(e =>
+        {
+            var name = Str(e, "node") ?? "";
+            return new NodeInfo
+            {
+                Name = name,
+                Status = Str(e, "status") ?? "unknown",
+                Cpu = Dbl(e, "cpu"),
+                MaxCpu = Int(e, "maxcpu"),
+                Mem = Long(e, "mem"),
+                MaxMem = Long(e, "maxmem"),
+                Uptime = Long(e, "uptime"),
+                Ip = ips.GetValueOrDefault(name),
+            };
+        }).OrderBy(n => n.Name).ToList();
+    }
+
+    public async Task<int> GetNextIdAsync(CancellationToken ct = default)
+    {
+        var data = await GetAsync("cluster/nextid", ct: ct);
+        return data.ValueKind == JsonValueKind.Number ? data.GetInt32() : int.Parse(data.GetString()!, CultureInfo.InvariantCulture);
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    public static string GuestPath(Guest g) => $"nodes/{g.Node}/{g.Type.ApiName()}/{g.VmId}";
+
+    /// <summary>action: start | stop | shutdown | reboot | suspend | resume. Returns the task UPID.</summary>
+    public async Task<string> GuestActionAsync(Guest g, string action, CancellationToken ct = default)
+        => Upid(await PostAsync($"{GuestPath(g)}/status/{action}", ct: ct));
+
+    public async Task<string> DeleteGuestAsync(Guest g, bool purge = true, CancellationToken ct = default)
+        => Upid(await DeleteAsync(GuestPath(g), new Dictionary<string, string?>
+        {
+            ["purge"] = purge ? "1" : null,
+            ["destroy-unreferenced-disks"] = "1",
+        }, ct));
+
+    public async Task<PveTaskStatus> GetTaskStatusAsync(string node, string upid, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/tasks/{Uri.EscapeDataString(upid)}/status", ct: ct);
+        return new PveTaskStatus(Str(data, "status") ?? "unknown", Str(data, "exitstatus"));
+    }
+
+    public async Task<IReadOnlyList<string>> GetTaskLogAsync(string node, string upid, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/tasks/{Uri.EscapeDataString(upid)}/log",
+            new Dictionary<string, string?> { ["limit"] = "500" }, ct);
+        return data.EnumerateArray().Select(e => Str(e, "t") ?? "").ToList();
+    }
+
+    /// <summary>Polls a task until it stops. Returns the final status.</summary>
+    public async Task<PveTaskStatus> WaitForTaskAsync(string node, string upid, TimeSpan? pollInterval = null, CancellationToken ct = default)
+    {
+        while (true)
+        {
+            var s = await GetTaskStatusAsync(node, upid, ct);
+            if (!s.IsRunning) return s;
+            await Task.Delay(pollInterval ?? TimeSpan.FromSeconds(1), ct);
+        }
+    }
+
+    /// <summary>The node a UPID belongs to: "UPID:node:pid:...".</summary>
+    public static string NodeFromUpid(string upid)
+    {
+        var parts = upid.Split(':');
+        return parts.Length > 1 ? parts[1] : "";
+    }
+
+    // ---------------------------------------------------------------- storage, templates, network
+
+    public async Task<IReadOnlyList<StorageInfo>> GetStoragesAsync(string node, string? content = null, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/storage", new Dictionary<string, string?> { ["content"] = content, ["enabled"] = "1" }, ct);
+        return data.EnumerateArray().Select(e => new StorageInfo(
+            Str(e, "storage") ?? "", Str(e, "type") ?? "", Str(e, "content") ?? "", Long(e, "avail"), Long(e, "total")))
+            .OrderBy(s => s.Storage).ToList();
+    }
+
+    public async Task<IReadOnlyList<StorageItem>> GetStorageContentAsync(string node, string storage, string content, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/storage/{storage}/content", new Dictionary<string, string?> { ["content"] = content }, ct);
+        return data.EnumerateArray().Select(e => new StorageItem(Str(e, "volid") ?? "", Str(e, "format") ?? "", Long(e, "size")))
+            .OrderBy(i => i.VolId).ToList();
+    }
+
+    public async Task<IReadOnlyList<string>> GetBridgesAsync(string node, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/network", new Dictionary<string, string?> { ["type"] = "any_bridge" }, ct);
+        return data.EnumerateArray().Select(e => Str(e, "iface") ?? "").Where(s => s.Length > 0).OrderBy(s => s).ToList();
+    }
+
+    // ---------------------------------------------------------------- create / clone
+
+    public async Task<string> CreateLxcAsync(string node, IDictionary<string, string?> parameters, CancellationToken ct = default)
+        => Upid(await PostAsync($"nodes/{node}/lxc", parameters, ct));
+
+    public async Task<string> CreateQemuAsync(string node, IDictionary<string, string?> parameters, CancellationToken ct = default)
+        => Upid(await PostAsync($"nodes/{node}/qemu", parameters, ct));
+
+    public async Task<string> CloneAsync(Guest source, int newId, string name, bool full, string? targetNode = null,
+        string? storage = null, CancellationToken ct = default)
+    {
+        var form = new Dictionary<string, string?>
+        {
+            ["newid"] = newId.ToString(CultureInfo.InvariantCulture),
+            [source.Type == GuestType.Lxc ? "hostname" : "name"] = name,
+            ["full"] = full ? "1" : "0",
+            ["target"] = targetNode,
+            ["storage"] = full ? storage : null,
+        };
+        return Upid(await PostAsync($"{GuestPath(source)}/clone", form, ct));
+    }
+
+    // ---------------------------------------------------------------- config
+
+    public async Task<Dictionary<string, string>> GetConfigAsync(Guest g, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"{GuestPath(g)}/config", ct: ct);
+        return data.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.ToString());
+    }
+
+    public async Task SetConfigAsync(Guest g, IDictionary<string, string?> changes, CancellationToken ct = default)
+        => await PutAsync($"{GuestPath(g)}/config", changes, ct);
+
+    /// <summary>size e.g. "+10G" or "64G".</summary>
+    public async Task ResizeDiskAsync(Guest g, string disk, string size, CancellationToken ct = default)
+        => await PutAsync($"{GuestPath(g)}/resize", new Dictionary<string, string?> { ["disk"] = disk, ["size"] = size }, ct);
+
+    // ---------------------------------------------------------------- snapshots
+
+    public async Task<IReadOnlyList<Snapshot>> GetSnapshotsAsync(Guest g, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"{GuestPath(g)}/snapshot", ct: ct);
+        return data.EnumerateArray()
+            .Where(e => Str(e, "name") != "current")
+            .Select(e => new Snapshot(Str(e, "name") ?? "", Str(e, "description") ?? "",
+                e.TryGetProperty("snaptime", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetInt64() : null,
+                Str(e, "parent")))
+            .ToList();
+    }
+
+    public async Task<string> CreateSnapshotAsync(Guest g, string name, string? description = null, bool includeRam = false, CancellationToken ct = default)
+        => Upid(await PostAsync($"{GuestPath(g)}/snapshot", new Dictionary<string, string?>
+        {
+            ["snapname"] = name,
+            ["description"] = description,
+            ["vmstate"] = g.Type == GuestType.Qemu && includeRam ? "1" : null,
+        }, ct));
+
+    public async Task<string> RollbackSnapshotAsync(Guest g, string name, CancellationToken ct = default)
+        => Upid(await PostAsync($"{GuestPath(g)}/snapshot/{Uri.EscapeDataString(name)}/rollback", ct: ct));
+
+    public async Task<string> DeleteSnapshotAsync(Guest g, string name, CancellationToken ct = default)
+        => Upid(await DeleteAsync($"{GuestPath(g)}/snapshot/{Uri.EscapeDataString(name)}", ct: ct));
+
+    // ---------------------------------------------------------------- console helpers
+
+    /// <summary>
+    /// Best-effort IPv4 addresses of a running guest: QEMU via the guest agent, LXC via /interfaces.
+    /// Loopback and link-local addresses are skipped. Returns an empty list if unavailable.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetGuestIpv4Async(Guest g, CancellationToken ct = default)
+    {
+        var ips = new List<string>();
+        try
+        {
+            if (g.Type == GuestType.Qemu)
+            {
+                var data = await GetAsync($"{GuestPath(g)}/agent/network-get-interfaces", ct: ct);
+                var result = data.TryGetProperty("result", out var r) ? r : data;
+                foreach (var iface in result.EnumerateArray())
+                {
+                    if (!iface.TryGetProperty("ip-addresses", out var addrs)) continue;
+                    foreach (var a in addrs.EnumerateArray())
+                        if (Str(a, "ip-address-type") == "ipv4" && Str(a, "ip-address") is { } ip)
+                            ips.Add(ip);
+                }
+            }
+            else
+            {
+                var data = await GetAsync($"{GuestPath(g)}/interfaces", ct: ct);
+                foreach (var iface in data.EnumerateArray())
+                    if (Str(iface, "inet") is { } inet)
+                        ips.Add(inet.Split('/')[0]);
+            }
+        }
+        catch (PveApiException) { }
+        return ips.Where(ip => !ip.StartsWith("127.") && !ip.StartsWith("169.254.")).Distinct().ToList();
+    }
+
+    /// <summary>Returns the key/values for a virt-viewer .vv file.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> GetSpiceConfigAsync(Guest g, CancellationToken ct = default)
+    {
+        var data = await PostAsync($"{GuestPath(g)}/spiceproxy", new Dictionary<string, string?> { ["proxy"] = _profile.Host }, ct);
+        return data.EnumerateObject().ToDictionary(p => p.Name,
+            p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.ToString());
+    }
+
+    // ---------------------------------------------------------------- json helpers
+
+    private static string Upid(JsonElement e) => e.ValueKind == JsonValueKind.String ? e.GetString()! : "";
+
+    private static string? Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
+            ? v.ValueKind switch
+            {
+                JsonValueKind.String => v.GetString(),
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                _ => v.ToString(),
+            }
+            : null;
+
+    private static int Int(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v)
+            ? v.ValueKind == JsonValueKind.Number ? (int)v.GetDouble()
+              : int.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0
+            : 0;
+
+    private static long Long(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v)
+            ? v.ValueKind == JsonValueKind.Number ? (long)v.GetDouble()
+              : long.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? l : 0
+            : 0;
+
+    private static double Dbl(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+
+    public void Dispose() => _http.Dispose();
+}

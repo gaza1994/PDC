@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Pdc.App.Views.ActivityPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Pdc.App.Views"
+    Background="{StaticResource PdcBgBrush}">
+
+    <Grid Padding="28,20" RowSpacing="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Spacing="4">
+            <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
+            <TextBlock Text="Activity" Style="{StaticResource PdcPageTitle}" />
+            <TextBlock Text="Tasks started from PDC in this session. Select one to see its log." Style="{StaticResource PdcLabel}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource PdcCard}" Padding="6">
+            <Grid>
+                <ListView x:Name="TaskList" SelectionMode="Single" SelectionChanged="TaskList_SelectionChanged">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:TrackedTask">
+                            <Grid Padding="4,10" ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ProgressRing IsActive="{x:Bind IsRunning, Mode=OneWay}" Width="16" Height="16" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource PdcMono}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{x:Bind Status, Mode=OneWay}" VerticalAlignment="Center"
+                                           Style="{StaticResource PdcMono}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock x:Name="EmptyText" Text="Nothing yet. Start, stop, create or clone a guest and it shows up here."
+                           Style="{StaticResource PdcLabel}" Margin="14" />
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PDC theme: warm near-black surfaces, thin borders, an amber accent, green for running and
+  sand for containers. Inspired by the look of Kofysh/Proxmox-Desktop, written from scratch.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Re-point the WinUI accent at our amber so built-in controls follow it -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <Color x:Key="SystemAccentColor">#F28C38</Color>
+            <Color x:Key="SystemAccentColorLight1">#F6A060</Color>
+            <Color x:Key="SystemAccentColorLight2">#F8B480</Color>
+            <Color x:Key="SystemAccentColorLight3">#FBC9A3</Color>
+            <Color x:Key="SystemAccentColorDark1">#D9772A</Color>
+            <Color x:Key="SystemAccentColorDark2">#B5611F</Color>
+            <Color x:Key="SystemAccentColorDark3">#8C4A16</Color>
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#1C1714" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#3A271B" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#43301F" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#4A3422" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#272320" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#1E1B19" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#272320" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1E1B19" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#302B27" />
+            <SolidColorBrush x:Key="ContentDialogBackground" Color="#1E1B19" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- Palette -->
+    <Color x:Key="PdcBgColor">#141210</Color>
+    <Color x:Key="PdcSidebarColor">#181614</Color>
+    <Color x:Key="PdcSurfaceColor">#1E1B19</Color>
+    <Color x:Key="PdcSurfaceHoverColor">#272320</Color>
+    <Color x:Key="PdcBorderColor">#302B27</Color>
+    <Color x:Key="PdcTextColor">#F2EEEA</Color>
+    <Color x:Key="PdcTextSecondaryColor">#A39A92</Color>
+    <Color x:Key="PdcTextTertiaryColor">#6F6760</Color>
+    <Color x:Key="PdcAccentColor">#F28C38</Color>
+    <Color x:Key="PdcAccentHoverColor">#F6A060</Color>
+    <Color x:Key="PdcAccentPressedColor">#D9772A</Color>
+    <Color x:Key="PdcAccentSubtleColor">#3A271B</Color>
+    <Color x:Key="PdcRunningColor">#9CC27A</Color>
+    <Color x:Key="PdcRunningSubtleColor">#26321F</Color>
+    <Color x:Key="PdcStoppedColor">#8A817A</Color>
+    <Color x:Key="PdcLxcColor">#E3BE85</Color>
+    <Color x:Key="PdcDangerColor">#E5675C</Color>
+    <Color x:Key="PdcTrackColor">#34302C</Color>
+
+    <SolidColorBrush x:Key="PdcBgBrush" Color="{StaticResource PdcBgColor}" />
+    <SolidColorBrush x:Key="PdcSidebarBrush" Color="{StaticResource PdcSidebarColor}" />
+    <SolidColorBrush x:Key="PdcSurfaceBrush" Color="{StaticResource PdcSurfaceColor}" />
+    <SolidColorBrush x:Key="PdcSurfaceHoverBrush" Color="{StaticResource PdcSurfaceHoverColor}" />
+    <SolidColorBrush x:Key="PdcBorderBrush" Color="{StaticResource PdcBorderColor}" />
+    <SolidColorBrush x:Key="PdcTextBrush" Color="{StaticResource PdcTextColor}" />
+    <SolidColorBrush x:Key="PdcTextSecondaryBrush" Color="{StaticResource PdcTextSecondaryColor}" />
+    <SolidColorBrush x:Key="PdcTextTertiaryBrush" Color="{StaticResource PdcTextTertiaryColor}" />
+    <SolidColorBrush x:Key="PdcAccentBrush" Color="{StaticResource PdcAccentColor}" />
+    <SolidColorBrush x:Key="PdcAccentSubtleBrush" Color="{StaticResource PdcAccentSubtleColor}" />
+    <SolidColorBrush x:Key="PdcRunningBrush" Color="{StaticResource PdcRunningColor}" />
+    <SolidColorBrush x:Key="PdcRunningSubtleBrush" Color="{StaticResource PdcRunningSubtleColor}" />
+    <SolidColorBrush x:Key="PdcStoppedBrush" Color="{StaticResource PdcStoppedColor}" />
+    <SolidColorBrush x:Key="PdcLxcBrush" Color="{StaticResource PdcLxcColor}" />
+    <SolidColorBrush x:Key="PdcDangerBrush" Color="{StaticResource PdcDangerColor}" />
+    <SolidColorBrush x:Key="PdcTrackBrush" Color="{StaticResource PdcTrackColor}" />
+
+    <FontFamily x:Key="PdcMonoFont">Cascadia Mono, Consolas</FontFamily>
+    <CornerRadius x:Key="PdcCardRadius">10</CornerRadius>
+    <CornerRadius x:Key="PdcControlRadius">7</CornerRadius>
+
+
+    <!-- Text -->
+    <Style x:Key="PdcPageTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="38" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource PdcTextBrush}" />
+    </Style>
+    <Style x:Key="PdcSectionTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource PdcTextBrush}" />
+    </Style>
+    <Style x:Key="PdcLabel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource PdcTextSecondaryBrush}" />
+    </Style>
+    <Style x:Key="PdcCaps" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="CharacterSpacing" Value="120" />
+        <Setter Property="Foreground" Value="{StaticResource PdcTextTertiaryBrush}" />
+    </Style>
+    <Style x:Key="PdcMono" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource PdcMonoFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource PdcTextSecondaryBrush}" />
+    </Style>
+
+    <!-- Card -->
+    <Style x:Key="PdcCard" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource PdcSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource PdcBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource PdcCardRadius}" />
+        <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <!-- Buttons -->
+    <Style x:Key="PdcPrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style x:Key="PdcButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{StaticResource PdcBorderBrush}" />
+    </Style>
+    <!-- Filter chip: selection is shown by setting Background to PdcAccentSubtleBrush in code -->
+    <Style x:Key="PdcChip" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <!-- Sidebar navigation item -->
+    <Style x:Key="PdcNavButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
+        <Setter Property="Padding" Value="10,9" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+</ResourceDictionary>

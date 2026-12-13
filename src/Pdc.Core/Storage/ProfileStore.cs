@@ -1,0 +1,51 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Pdc.Core.Models;
+
+namespace Pdc.Core.Storage;
+
+public sealed class AppSettings
+{
+    public List<ServerProfile> Profiles { get; set; } = [];
+    public string? LastProfileId { get; set; }
+    /// <summary>Connect to the last used connection on startup when its secret is remembered.</summary>
+    public bool AutoConnect { get; set; }
+    public string? RemoteViewerPath { get; set; }
+    public bool PreferWindowsTerminal { get; set; } = true;
+    /// <summary>Default user for SSH into guests (Linux VMs / containers by IP).</summary>
+    public string GuestSshUser { get; set; } = "root";
+}
+
+/// <summary>Settings as JSON in %LOCALAPPDATA%\PDC\settings.json. Holds no secrets.</summary>
+public sealed class ProfileStore(string? directory = null)
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public string Directory { get; } = directory ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PDC");
+
+    public string FilePath => Path.Combine(Directory, "settings.json");
+
+    public AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new AppSettings();
+        }
+        catch (JsonException) { }
+        return new AppSettings();
+    }
+
+    public void Save(AppSettings settings)
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Json));
+        File.Move(tmp, FilePath, overwrite: true);
+    }
+}
