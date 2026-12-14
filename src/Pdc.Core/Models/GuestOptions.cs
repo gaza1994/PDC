@@ -6,6 +6,13 @@ namespace Pdc.Core.Models;
 public sealed record RrdPoint(DateTime Time, double Cpu, double MaxCpu, double Mem, double MaxMem,
     double NetIn, double NetOut, double DiskRead, double DiskWrite);
 
+/// <summary>
+/// The result of running a program through the guest agent. <see cref="Exited"/> is false when PDC
+/// stopped waiting (the program may still be running in the guest). Exit code is null if the
+/// program was killed by a signal.
+/// </summary>
+public sealed record AgentExecResult(long Pid, bool Exited, int? ExitCode, string Output, string Error, bool Truncated);
+
 /// <summary>What the QEMU guest agent reports about the guest OS.</summary>
 public sealed record AgentInfo(string? OsName, string? KernelRelease, string? HostName, IReadOnlyList<string> Ips);
 

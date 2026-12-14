@@ -435,6 +435,7 @@ public sealed partial class InventoryPage : Page
         var mainIsWeb = running && !isCt && !_selectedIsWindows && !_selectedSpice;
         BtnSpice.Visibility = !isCt && !mainIsSpice ? Visibility.Visible : Visibility.Collapsed;
         BtnWeb.Visibility = mainIsWeb ? Visibility.Collapsed : Visibility.Visible;
+        BtnRun.Visibility = !isCt && running ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------- filters
@@ -500,6 +501,7 @@ public sealed partial class InventoryPage : Page
     private async void Ssh_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.SshToGuestAsync(g); }
     private async void Rdp_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.RdpToGuestAsync(g); }
     private async void Spice_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.OpenSpiceAsync(g); }
+    private async void Run_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.RunCommandAsync(XamlRoot, g); }
     private void Web_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) _state.OpenWebConsole(g); }
 
     private async void Power_Click(object sender, RoutedEventArgs e)

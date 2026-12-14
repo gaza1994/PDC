@@ -591,6 +591,38 @@ public sealed partial class PveClient : IDisposable
     }
 
     /// <summary>OS, kernel, hostname and IPs from the QEMU guest agent; null when the agent isn't answering.</summary>
+    /// <summary>
+    /// Runs a program inside a VM through the QEMU guest agent and waits for it to finish
+    /// (agent/exec, then agent/exec-status). <paramref name="argv"/> is the program and its
+    /// arguments, sent as-is (no shell unless you pass one). Gives up waiting after <paramref name="timeout"/>.
+    /// </summary>
+    public async Task<AgentExecResult> AgentExecAsync(Guest g, IReadOnlyList<string> argv, TimeSpan timeout, CancellationToken ct = default)
+    {
+        if (argv.Count == 0) throw new ArgumentException("Nothing to run.", nameof(argv));
+        // "command" is an array: one form field per item. Sent directly so items may contain newlines.
+        var pairs = argv.Select(a => new KeyValuePair<string, string>("command", a));
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{GuestPath(g)}/agent/exec") { Content = new FormUrlEncodedContent(pairs) };
+        var started = await SendAsync(req, authenticate: true, ct);
+        var pid = Long(started, "pid");
+
+        var deadline = DateTime.UtcNow + timeout;
+        var delay = TimeSpan.FromMilliseconds(250);
+        while (true)
+        {
+            var st = await GetAsync($"{GuestPath(g)}/agent/exec-status", new Dictionary<string, string?> { ["pid"] = pid.ToString() }, ct);
+            if (Flag(st, "exited"))
+                return new AgentExecResult(pid, true, st.TryGetProperty("exitcode", out var ec) && ec.ValueKind == JsonValueKind.Number ? ec.GetInt32() : null,
+                    Str(st, "out-data") ?? "", Str(st, "err-data") ?? "",
+                    Flag(st, "out-truncated") || Flag(st, "err-truncated"));
+            if (DateTime.UtcNow >= deadline) return new AgentExecResult(pid, false, null, "", "", false);
+            await Task.Delay(delay, ct);
+            if (delay < TimeSpan.FromSeconds(1)) delay *= 2;
+        }
+
+        static bool Flag(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && (v.ValueKind == JsonValueKind.True || (v.ValueKind == JsonValueKind.Number && v.GetInt32() != 0));
+    }
+
     public async Task<AgentInfo?> GetAgentInfoAsync(Guest g, CancellationToken ct = default)
     {
         if (g.Type != GuestType.Qemu || !g.IsRunning) return null;

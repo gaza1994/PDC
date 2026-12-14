@@ -177,6 +177,9 @@
                         <Button x:Name="BtnSsh" Style="{StaticResource PdcButton}" Click="Ssh_Click" ToolTipService.ToolTip="SSH to the guest's own IP address">
                             <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE968;" FontSize="13" /><TextBlock Text="SSH" /></StackPanel>
                         </Button>
+                        <Button x:Name="BtnRun" Style="{StaticResource PdcButton}" Click="Run_Click" ToolTipService.ToolTip="Run a command inside the VM through the guest agent and see its output">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE756;" FontSize="13" /><TextBlock Text="Run command" /></StackPanel>
+                        </Button>
                         <Button x:Name="BtnWeb" Style="{StaticResource PdcButton}" Click="Web_Click" ToolTipService.ToolTip="Open the web console in your browser">
                             <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE774;" FontSize="13" /><TextBlock Text="Web console" /></StackPanel>
                         </Button>
