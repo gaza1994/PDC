@@ -149,7 +149,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource PdcBorderBrush}" />
     </Style>
     <!-- A button with a ▾ menu of related actions (e.g. Remote Desktop / Set up Remote Desktop) -->
-    <Style x:Key="PdcSplitButton" TargetType="SplitButton" BasedOn="{StaticResource DefaultSplitButtonStyle}">
+    <Style x:Key="PdcSplitButton" TargetType="SplitButton">
         <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
         <Setter Property="Padding" Value="12,6" />
     </Style>
