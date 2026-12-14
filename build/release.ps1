@@ -1,0 +1,73 @@
+<#
+.SYNOPSIS
+    Builds a PDC release: the installer (PDC-Setup.exe) and update packages, with Velopack.
+
+.DESCRIPTION
+    Publishes a self-contained release build, then packs it into releases\. Installed copies of PDC
+    look for updates at the -UpdateSource baked in here (by default this repo's releases\ folder),
+    so running this script again with a higher version is all it takes to ship an update.
+
+.EXAMPLE
+    .\build\release.ps1
+    Builds the version in src\Pdc.App\Pdc.App.csproj.
+
+.EXAMPLE
+    .\build\release.ps1 -Version 0.2.1
+    Builds 0.2.1 (bump <Version> in the .csproj too, so the app reports the same number).
+
+.EXAMPLE
+    .\build\release.ps1 -UpdateSource https://github.com/owner/pdc
+    Installed copies take updates from that repo's GitHub releases (upload releases\ there).
+#>
+param(
+    [string]$Version,
+    [string]$UpdateSource
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$csproj = Join-Path $root 'src\Pdc.App\Pdc.App.csproj'
+
+if (-not $Version) {
+    $Version = ([xml](Get-Content $csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+    if (-not $Version) { throw "No <Version> in $csproj; pass -Version." }
+}
+$releases = Join-Path $root 'releases'
+if (-not $UpdateSource) { $UpdateSource = $releases }
+$publish = Join-Path $root 'artifacts\publish'
+
+Write-Host "PDC $Version  (updates from: $UpdateSource)" -ForegroundColor Cyan
+
+# 1. Release build, self-contained, with the update source baked in.
+if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
+dotnet publish (Join-Path $root 'src\Pdc.App') -c Release -r win-x64 --self-contained `
+    "-p:Version=$Version" "-p:PdcUpdateSource=$UpdateSource" -o $publish
+if ($LASTEXITCODE) { throw 'dotnet publish failed.' }
+
+# pdc-term.exe (the terminal helper) must sit beside PDC.exe.
+if (-not (Test-Path (Join-Path $publish 'pdc-term.exe'))) {
+    dotnet publish (Join-Path $root 'src\Pdc.Term') -c Release -r win-x64 --self-contained -o $publish
+    if ($LASTEXITCODE) { throw 'dotnet publish (pdc-term) failed.' }
+}
+
+# 2. Pack with Velopack: installer, full package and (from the second release on) a delta.
+#    The package id is not "PDC": Velopack installs to %LOCALAPPDATA%\<id> and removes that folder
+#    on uninstall, and %LOCALAPPDATA%\PDC holds PDC's settings and logs.
+#    The title names the shortcuts, so it can't contain a colon.
+Push-Location $root
+try {
+    dotnet tool restore | Out-Null
+    # vpk moves its output out of its temp folder; with temp on another drive that move fails
+    # ("The parameter is incorrect"), so it gets a temp folder on this drive.
+    $vpkTemp = Join-Path $root 'artifacts\vpk-temp'
+    New-Item -ItemType Directory -Force $vpkTemp | Out-Null
+    $env:TEMP = $vpkTemp; $env:TMP = $vpkTemp
+    dotnet vpk pack --packId PVEDesktopClient --packVersion $Version --packDir $publish `
+        --mainExe PDC.exe --packTitle 'PDC' --runtime win-x64 `
+        --icon (Join-Path $root 'src\Pdc.App\Assets\pdc.ico') --outputDir $releases
+    if ($LASTEXITCODE) { throw 'vpk pack failed.' }
+}
+finally { Pop-Location }
+
+Write-Host ''
+Write-Host "Done. Installer: $(Join-Path $releases 'PVEDesktopClient-win-Setup.exe')" -ForegroundColor Green

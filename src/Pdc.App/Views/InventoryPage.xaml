@@ -78,7 +78,8 @@
         </Grid>
 
         <!-- ============================================================ one guest -->
-        <ScrollViewer x:Name="GuestMode" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="GuestMode" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                      AllowDrop="True" DragOver="GuestMode_DragOver" Drop="GuestMode_Drop">
             <StackPanel Padding="24,14,24,28" Spacing="14">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <HyperlinkButton Content="Guests" Click="BackToList_Click" Padding="0" FontSize="12" Foreground="{StaticResource PdcTextSecondaryBrush}" />
@@ -140,6 +141,9 @@
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem x:Name="MenuTemplate" Text="Convert to template…" Click="Template_Click">
                                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8F1;" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="MenuSendFile" Text="Send file…" Click="SendFile_Click">
+                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE898;" /></MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem x:Name="MenuRdpSetup" Text="Set up Remote Desktop…" Click="RdpSetup_Click">
                                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7F4;" /></MenuFlyoutItem.Icon>

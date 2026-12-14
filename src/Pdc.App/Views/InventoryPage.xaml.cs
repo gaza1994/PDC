@@ -435,6 +435,7 @@ public sealed partial class InventoryPage : Page
         BtnRdp.Visibility = !isCt && !(running && _selectedIsWindows) ? Visibility.Visible : Visibility.Collapsed;
         // Windows VMs have Remote Desktop as the main button, so its set-up lives in the ⋯ menu.
         MenuRdpSetup.Visibility = !isCt && running && _selectedIsWindows ? Visibility.Visible : Visibility.Collapsed;
+        MenuSendFile.Visibility = !isCt && running ? Visibility.Visible : Visibility.Collapsed;
         var mainIsSpice = running && !_selectedIsWindows && _selectedSpice;
         var mainIsWeb = running && !isCt && !_selectedIsWindows && !_selectedSpice;
         BtnSpice.Visibility = !isCt && !mainIsSpice ? Visibility.Visible : Visibility.Collapsed;
@@ -504,6 +505,27 @@ public sealed partial class InventoryPage : Page
     private async void TextConsole_Click(SplitButton sender, SplitButtonClickEventArgs e) { if (_selected is { } g) await GuestDialogs.SerialConsoleAsync(XamlRoot, g); }
     private async void TextConsoleOpen_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SerialConsoleAsync(XamlRoot, g); }
     private async void SerialSetup_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SetUpSerialConsoleAsync(XamlRoot, g); }
+    private async void SendFile_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.PickAndSendFilesAsync(XamlRoot, g); }
+
+    /// <summary>Files dragged onto a running VM's page can be sent into it.</summary>
+    private bool CanReceiveFiles => _selected is { Type: GuestType.Qemu, IsRunning: true, IsPaused: false };
+
+    private void GuestMode_DragOver(object sender, DragEventArgs e)
+    {
+        if (!CanReceiveFiles || !e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = $"Send to {_selected!.DisplayName}";
+    }
+
+    private async void GuestMode_Drop(object sender, DragEventArgs e)
+    {
+        if (!CanReceiveFiles || _selected is not { } g) return;
+        if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+        if (paths.Count > 0) await GuestDialogs.SendFilesAsync(XamlRoot, g, paths);
+    }
+
     private async void RdpSetup_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SetUpRemoteDesktopAsync(XamlRoot, g); }
     private async void RdpOpen_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.RdpToGuestAsync(g); }
     private async void Ssh_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.SshToGuestAsync(g); }

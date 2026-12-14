@@ -597,6 +597,21 @@ public sealed partial class PveClient : IDisposable
     /// (agent/exec, then agent/exec-status). <paramref name="argv"/> is the program and its
     /// arguments, sent as-is (no shell unless you pass one). Gives up waiting after <paramref name="timeout"/>.
     /// </summary>
+    /// <summary>
+    /// Writes a file inside a VM through the guest agent (replacing any file at that path).
+    /// <paramref name="base64"/> is the content, base64-encoded, at most <see cref="AgentFileWriteMaxBase64"/> characters.
+    /// </summary>
+    public Task AgentFileWriteAsync(Guest g, string path, string base64, CancellationToken ct = default) =>
+        PostAsync($"{GuestPath(g)}/agent/file-write", new Dictionary<string, string?>
+        {
+            ["file"] = path,
+            ["content"] = base64,
+            ["encode"] = "0", // already base64: the agent decodes it, so any bytes go through
+        }, ct);
+
+    /// <summary>The largest content PVE accepts in one agent file-write.</summary>
+    public const int AgentFileWriteMaxBase64 = 61440;
+
     public async Task<AgentExecResult> AgentExecAsync(Guest g, IReadOnlyList<string> argv, TimeSpan timeout, CancellationToken ct = default)
     {
         if (argv.Count == 0) throw new ArgumentException("Nothing to run.", nameof(argv));

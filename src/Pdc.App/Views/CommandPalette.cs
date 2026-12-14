@@ -191,7 +191,10 @@ internal sealed class CommandPalette
             yield return A("\uE7F4", "Remote Desktop", "needs the guest agent", null, () => _state.RdpToGuestAsync(g));
             yield return A("\uE7FB", "Serial console", "needs a serial port", null, () => GuestDialogs.SerialConsoleAsync(_window.PaletteXamlRoot, g));
             if (g.IsRunning && !g.IsPaused)
+            {
                 yield return A("\uE756", "Run command…", "through the guest agent", null, () => GuestDialogs.RunCommandAsync(_window.PaletteXamlRoot, g));
+                yield return A("\uE898", "Send file…", "copy files from this PC into the VM", null, () => GuestDialogs.PickAndSendFilesAsync(_window.PaletteXamlRoot, g));
+            }
             yield return A("\uE90F", "Set up serial console…", "port, login and restart", null, () => GuestDialogs.SetUpSerialConsoleAsync(_window.PaletteXamlRoot, g));
             if (g.IsRunning && !g.IsPaused)
                 yield return A("\uE90F", "Set up Remote Desktop…", "xrdp on Linux, or turn it on in Windows", null, () => GuestDialogs.SetUpRemoteDesktopAsync(_window.PaletteXamlRoot, g));
