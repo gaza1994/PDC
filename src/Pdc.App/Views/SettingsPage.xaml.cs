@@ -21,7 +21,30 @@ public sealed partial class SettingsPage : Page
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         AboutText.Text = $"PDC: PVE Desktop Client {version?.ToString(3)}";
         ShowTools();
+        UpdateSourceBox.Text = _state.Settings.UpdateSource ?? "";
+        UpdateSourceBox.PlaceholderText = Updates.Source ?? "Not set";
+        UpdateStatus.Text = Updates.IsInstalled
+            ? $"Installed version {Updates.CurrentVersion}."
+            : "This copy runs from a build folder, so it doesn't update itself. Use the installer for updates.";
+        RestartUpdateButton.Visibility = Updates.Ready is null ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        UpdateRing.IsActive = true;
+        UpdateStatus.Text = "Checking…";
+        try { UpdateStatus.Text = await Updates.CheckAsync(); }
+        catch (Exception ex) { UpdateStatus.Text = "Couldn't check for updates: " + ex.Message; }
+        finally
+        {
+            UpdateRing.IsActive = false;
+            CheckUpdatesButton.IsEnabled = true;
+            RestartUpdateButton.Visibility = Updates.Ready is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void RestartUpdate_Click(object sender, RoutedEventArgs e) => Updates.RestartToUpdate();
 
     private void ShowTools()
     {
@@ -42,6 +65,7 @@ public sealed partial class SettingsPage : Page
         _state.Settings.GuestSshUser = string.IsNullOrWhiteSpace(GuestUserBox.Text) ? "root" : GuestUserBox.Text.Trim();
         _state.Settings.PreferWindowsTerminal = WtBox.IsChecked == true;
         _state.Settings.RemoteViewerPath = string.IsNullOrWhiteSpace(ViewerBox.Text) ? null : ViewerBox.Text.Trim();
+        _state.Settings.UpdateSource = string.IsNullOrWhiteSpace(UpdateSourceBox.Text) ? null : UpdateSourceBox.Text.Trim();
         _state.SaveSettings();
         ShowTools();
         SavedText.Text = "Saved.";

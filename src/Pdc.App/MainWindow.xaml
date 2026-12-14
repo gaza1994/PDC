@@ -45,7 +45,16 @@
                 </Grid>
             </Button>
 
-            <StackPanel x:Name="TopActions" Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="16,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- Shown once an update has downloaded (installed copies only). -->
+            <Button x:Name="UpdateButton" Style="{StaticResource PdcButton}" Height="32" Margin="16,0,0,0" Visibility="Collapsed"
+                    Click="Update_Click" ToolTipService.ToolTip="A new version of PDC is downloaded. Restart to install it.">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE895;" FontSize="13" Foreground="{StaticResource PdcAccentBrush}" />
+                    <TextBlock Text="Restart to update" />
+                </StackPanel>
+            </Button>
+            <StackPanel x:Name="TopActions" Orientation="Horizontal" Spacing="8" Margin="16,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
                 <Button x:Name="ActivityButton" Style="{StaticResource PdcButton}" Height="32" Click="Activity_Click"
                         ToolTipService.ToolTip="Tasks from PDC, the web UI and scheduled jobs">
                     <TextBlock x:Name="ActivityButtonText" Text="Activity" />
@@ -70,6 +79,7 @@
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
+            </StackPanel>
             </StackPanel>
         </Grid>
 

@@ -106,6 +106,8 @@ public static class Dialogs
             FontSize = 12,
             IsTextSelectionEnabled = true,
             TextWrapping = TextWrapping.NoWrap,
+            // WinUI's scrollbars sit on top of the content: leave room so they don't cover the last line.
+            Padding = new Thickness(0, 0, 18, 18),
         };
         var scroll = new ScrollViewer
         {

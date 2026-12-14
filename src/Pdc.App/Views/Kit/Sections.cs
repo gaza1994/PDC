@@ -209,7 +209,8 @@ public sealed class TextSection
     {
         var panel = new StackPanel { Spacing = 10 };
         var filter = new TextBox { PlaceholderText = "Filter", MinWidth = 220 };
-        var text = new TextBlock { Style = Ui.Style("PdcMono"), FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.NoWrap };
+        // Padding: WinUI's scrollbars sit on top of the content, so leave room for them.
+        var text = new TextBlock { Style = Ui.Style("PdcMono"), FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.NoWrap, Padding = new Thickness(0, 0, 18, 18) };
         var scroll = new ScrollViewer { Content = text, Height = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Auto };
         IReadOnlyList<string> lines = [];
         void Render()

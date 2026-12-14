@@ -13,11 +13,21 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
     <ApplicationIcon>Assets\pdc.ico</ApplicationIcon>
+    <!-- The version installed and updated by Velopack (build/release.ps1 packs this one). -->
+    <Version>0.2.0</Version>
+    <!-- Program.cs runs Velopack's install/update hooks before WinUI starts. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Where installed copies look for updates, baked in by the release script
+         (-p:PdcUpdateSource=...). Settings can override it. -->
+    <AssemblyMetadata Include="PdcUpdateSource" Value="$(PdcUpdateSource)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Pdc.Core\Pdc.Core.csproj" />

@@ -14,6 +14,8 @@ public sealed class AppSettings
     public bool PreferWindowsTerminal { get; set; } = true;
     /// <summary>Default user for SSH into guests (Linux VMs / containers by IP).</summary>
     public string GuestSshUser { get; set; } = "root";
+    /// <summary>Where to look for PDC updates (a folder, a web address or a GitHub repo). Empty: the one built in.</summary>
+    public string? UpdateSource { get; set; }
 }
 
 /// <summary>Settings as JSON in %LOCALAPPDATA%\PDC\settings.json. Holds no secrets.</summary>

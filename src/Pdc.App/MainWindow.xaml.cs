@@ -24,7 +24,21 @@ public sealed partial class MainWindow : Window
         ["settings"] = typeof(SettingsPage),
     };
 
+    private const int MinWidth = 960, MinHeight = 600;
+
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => SetMinimumSize();
+
+    private void SetMinimumSize()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter p || Root.XamlRoot is not { } xr) return;
+        var scale = xr.RasterizationScale;
+        p.PreferredMinimumWidth = (int)(MinWidth * scale);
+        p.PreferredMinimumHeight = (int)(MinHeight * scale);
+    }
+
     private string _passthroughKey = "";
+
+    private void Update_Click(object sender, RoutedEventArgs e) => Updates.RestartToUpdate();
 
     /// <summary>Tells Windows which parts of the title bar are controls rather than drag area.</summary>
     private void UpdateTitleBarPassthrough()
@@ -32,7 +46,7 @@ public sealed partial class MainWindow : Window
         if (TopBar.XamlRoot is not { } root) return;
         var scale = root.RasterizationScale;
         var rects = new List<Windows.Graphics.RectInt32>();
-        foreach (FrameworkElement e in new FrameworkElement[] { SearchButton, TopActions })
+        foreach (FrameworkElement e in new FrameworkElement[] { SearchButton, UpdateButton, TopActions })
         {
             if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0) continue;
             var b = e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
@@ -54,8 +68,17 @@ public sealed partial class MainWindow : Window
         // as pass-through regions so they still take clicks.
         SetTitleBar(TopBar);
         TopBar.LayoutUpdated += (_, _) => UpdateTitleBarPassthrough();
+        Updates.ReadyChanged += () => UpdateButton.Visibility = Updates.Ready is null ? Visibility.Collapsed : Visibility.Visible;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "pdc.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
+        // Don't let the window shrink past the point where the sidebar and a page still fit.
+        // The minimum is in screen pixels, so it's scaled for the display once the content knows it.
+        Root.Loaded += (_, _) =>
+        {
+            SetMinimumSize();
+            Root.XamlRoot.Changed -= OnXamlRootChanged;
+            Root.XamlRoot.Changed += OnXamlRootChanged;
+        };
         if (AppWindow.TitleBar is { } tb)
         {
             tb.PreferredHeightOption = TitleBarHeightOption.Tall;
