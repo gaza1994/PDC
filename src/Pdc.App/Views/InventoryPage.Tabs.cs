@@ -84,12 +84,12 @@ public sealed partial class InventoryPage
         if (chip.Style == Application.Current.Resources["PdcTab"])
         {
             // Page tabs: accent text over a 2px accent underline.
-            chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            chip.BorderBrush = on ? GuestRow.Res("PdcAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.Background = GuestRow.Res("PdcClearBrush");
+            chip.BorderBrush = on ? GuestRow.Res("PdcAccentBrush") : GuestRow.Res("PdcClearBrush");
             chip.Foreground = on ? GuestRow.Res("PdcTextBrush") : GuestRow.Res("PdcTextSecondaryBrush");
             return;
         }
-        chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : GuestRow.Res("PdcClearBrush");
         chip.Foreground = on ? GuestRow.Res("PdcAccentTextBrush") : GuestRow.Res("PdcTextBrush");
     }
 

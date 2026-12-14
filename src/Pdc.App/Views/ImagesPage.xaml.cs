@@ -125,7 +125,7 @@ public sealed partial class ImagesPage : Page
         foreach (var chip in new[] { ChipIso, ChipTmpl })
         {
             var on = (string)chip.Tag == key;
-            chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : GuestRow.Res("PdcClearBrush");
             chip.Foreground = on ? GuestRow.Res("PdcAccentBrush") : GuestRow.Res("PdcTextBrush");
         }
     }

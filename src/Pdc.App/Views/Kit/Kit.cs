@@ -37,12 +37,12 @@ public static class Ui
         if (chip.Style == Application.Current.Resources["PdcTab"])
         {
             // Page tabs: bright text over a 2px accent underline.
-            chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            chip.BorderBrush = on ? Brush("PdcAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.Background = Brush("PdcClearBrush");
+            chip.BorderBrush = on ? Brush("PdcAccentBrush") : Brush("PdcClearBrush");
             chip.Foreground = on ? Brush("PdcTextBrush") : Brush("PdcTextSecondaryBrush");
             return;
         }
-        chip.Background = on ? Brush("PdcAccentSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        chip.Background = on ? Brush("PdcAccentSubtleBrush") : Brush("PdcClearBrush");
         chip.Foreground = on ? Brush("PdcAccentTextBrush") : Brush("PdcTextBrush");
     }
 

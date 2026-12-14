@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     private CommandPalette? _palette;
 
     private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
-    private static readonly Brush Clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    private static readonly Brush Clear = (Brush)Application.Current.Resources["PdcClearBrush"];
 
     private void RebuildNav()
     {

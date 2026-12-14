@@ -27,17 +27,20 @@
             <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1E1E1E" />
             <SolidColorBrush x:Key="TextControlBorderBrush" Color="#4A4A4A" />
             <SolidColorBrush x:Key="ContentDialogBackground" Color="#2B2B2B" />
-            <!-- Underlined page tab: selection is shown in code (accent text and a 2px accent underline) -->
-    <Style x:Key="PdcTab" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-        <Setter Property="CornerRadius" Value="0" />
-        <Setter Property="Padding" Value="2,10,2,9" />
-        <Setter Property="Margin" Value="0,0,18,0" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0,0,0,2" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
-</ResourceDictionary>
+            <!-- Button hover and press: solid dark greys. WinUI fades between the resting and hover
+                 colours; fading towards the default see-through white flashes bright half-way. -->
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#383838" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#2C2C2C" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#4A4A4A" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#3A3A3A" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#F2F2F2" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#D0D0D0" />
+        </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
+
+    <!-- "Nothing" for button backgrounds and borders: see-through, but the same grey as hover,
+         so the hover fade never passes through white (plain Transparent is see-through white). -->
+    <SolidColorBrush x:Key="PdcClearBrush" Color="#00383838" />
 
     <!-- Palette -->
     <Color x:Key="PdcBgColor">#262626</Color>
@@ -141,14 +144,14 @@
     <Style x:Key="PdcChip" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
         <Setter Property="Padding" Value="12,6" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{StaticResource PdcClearBrush}" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
     <!-- Sidebar navigation item -->
     <Style x:Key="PdcNavButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
         <Setter Property="Padding" Value="10,9" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{StaticResource PdcClearBrush}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -158,8 +161,8 @@
         <Setter Property="CornerRadius" Value="0" />
         <Setter Property="Padding" Value="2,10,2,9" />
         <Setter Property="Margin" Value="0,0,18,0" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{StaticResource PdcClearBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,2" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{StaticResource PdcClearBrush}" />
     </Style>
 </ResourceDictionary>

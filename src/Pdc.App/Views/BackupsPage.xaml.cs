@@ -202,7 +202,7 @@ public sealed partial class BackupsPage : Page
         foreach (var chip in new[] { ChipBackups, ChipJobs })
         {
             var on = (string)chip.Tag == key;
-            chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : GuestRow.Res("PdcClearBrush");
             chip.Foreground = on ? GuestRow.Res("PdcAccentBrush") : GuestRow.Res("PdcTextBrush");
         }
         StorageFilters.Visibility = key == "backups" ? Visibility.Visible : Visibility.Collapsed;
