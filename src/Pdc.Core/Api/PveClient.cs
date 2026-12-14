@@ -542,6 +542,64 @@ public sealed class PveClient : IDisposable
     public async Task SetConfigAsync(Guest g, IDictionary<string, string?> changes, CancellationToken ct = default)
         => await PutAsync($"{GuestPath(g)}/config", changes, ct);
 
+    /// <summary>Settings waiting for the next reboot (only keys with a pending value or delete).</summary>
+    public async Task<IReadOnlyList<PendingChange>> GetPendingAsync(Guest g, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"{GuestPath(g)}/pending", ct: ct);
+        return data.EnumerateArray()
+            .Where(e => e.TryGetProperty("pending", out _) || Int(e, "delete") > 0)
+            .Select(e => new PendingChange(Str(e, "key") ?? "", Str(e, "value"), Str(e, "pending"), Int(e, "delete") > 0))
+            .Where(p => p.Key is not "digest")
+            .ToList();
+    }
+
+    /// <summary>Turns a stopped guest into a template. Returns a UPID (VMs) or "" (containers, done at once).</summary>
+    public async Task<string> ConvertToTemplateAsync(Guest g, CancellationToken ct = default)
+        => Upid(await PostAsync($"{GuestPath(g)}/template", ct: ct));
+
+    /// <summary>History for graphs. timeframe: hour | day | week | month | year.</summary>
+    public async Task<IReadOnlyList<RrdPoint>> GetGuestRrdAsync(Guest g, string timeframe, CancellationToken ct = default)
+        => ParseRrd(await GetAsync($"{GuestPath(g)}/rrddata", new Dictionary<string, string?> { ["timeframe"] = timeframe, ["cf"] = "AVERAGE" }, ct));
+
+    public async Task<IReadOnlyList<RrdPoint>> GetNodeRrdAsync(string node, string timeframe, CancellationToken ct = default)
+        => ParseRrd(await GetAsync($"nodes/{node}/rrddata", new Dictionary<string, string?> { ["timeframe"] = timeframe, ["cf"] = "AVERAGE" }, ct));
+
+    private static IReadOnlyList<RrdPoint> ParseRrd(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Array) return [];
+        double D(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN;
+        return data.EnumerateArray().Select(e => new RrdPoint(
+                DateTimeOffset.FromUnixTimeSeconds(Long(e, "time")).LocalDateTime,
+                D(e, "cpu"), D(e, "maxcpu"),
+                // nodes report memory as memused/memtotal, guests as mem/maxmem
+                double.IsNaN(D(e, "mem")) ? D(e, "memused") : D(e, "mem"),
+                double.IsNaN(D(e, "maxmem")) ? D(e, "memtotal") : D(e, "maxmem"),
+                D(e, "netin"), D(e, "netout"), D(e, "diskread"), D(e, "diskwrite")))
+            .OrderBy(p => p.Time).ToList();
+    }
+
+    /// <summary>OS, kernel, hostname and IPs from the QEMU guest agent; null when the agent isn't answering.</summary>
+    public async Task<AgentInfo?> GetAgentInfoAsync(Guest g, CancellationToken ct = default)
+    {
+        if (g.Type != GuestType.Qemu || !g.IsRunning) return null;
+        try
+        {
+            var os = await GetAsync($"{GuestPath(g)}/agent/get-osinfo", ct: ct);
+            var r = os.TryGetProperty("result", out var res) ? res : os;
+            string? host = null;
+            try
+            {
+                var h = await GetAsync($"{GuestPath(g)}/agent/get-host-name", ct: ct);
+                host = Str(h.TryGetProperty("result", out var hr) ? hr : h, "host-name");
+            }
+            catch (PveApiException) { }
+            var ips = await GetGuestIpv4Async(g, ct);
+            return new AgentInfo(Str(r, "pretty-name") ?? Str(r, "name"), Str(r, "kernel-release"), host, ips);
+        }
+        catch (PveApiException) { return null; } // agent off, not installed, or not running yet
+    }
+
     /// <summary>size e.g. "+10G" or "64G".</summary>
     public async Task ResizeDiskAsync(Guest g, string disk, string size, CancellationToken ct = default)
         => await PutAsync($"{GuestPath(g)}/resize", new Dictionary<string, string?> { ["disk"] = disk, ["size"] = size }, ct);

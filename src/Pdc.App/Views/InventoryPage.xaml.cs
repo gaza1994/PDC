@@ -72,6 +72,7 @@ public sealed partial class InventoryPage : Page
             _liveStatus[fresh.VmId] = (fresh.Status, DateTime.UtcNow);
             if (_selected?.VmId != fresh.VmId) return;
             ShowDetail(fresh);
+            OnLiveTick(fresh);
             if (fresh.Status != g.Status) Render(); // the row catches up too
         }
         catch { /* the next tick tries again; the list refresh reports real failures */ }
@@ -242,6 +243,10 @@ public sealed partial class InventoryPage : Page
     {
         var sameGuest = g is not null && _selected?.VmId == g.VmId;
         _selected = g;
+        if (g is not null)
+        {
+            if (!sameGuest) OnGuestSelected(g);
+        }
         NoSelection.Visibility = g is null ? Visibility.Visible : Visibility.Collapsed;
         Detail.Visibility = g is null ? Visibility.Collapsed : Visibility.Visible;
         if (g is null) return;
