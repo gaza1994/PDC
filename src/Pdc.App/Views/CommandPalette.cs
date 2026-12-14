@@ -187,7 +187,7 @@ internal sealed class CommandPalette
         }
         else
         {
-            yield return A("\uE7FB", "Console", "SPICE, falls back to the web console", null, () => _state.OpenSpiceAsync(g));
+            yield return A("\uE7FB", "Console", "SPICE if set up, otherwise the web console", null, () => _state.OpenConsoleAsync(g));
             yield return A("\uE7F4", "Remote Desktop", "needs the guest agent", null, () => _state.RdpToGuestAsync(g));
             yield return A("\uE7FB", "Serial console", "needs a serial port", null, () => _state.OpenTextConsoleAsync(g));
         }

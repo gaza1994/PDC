@@ -289,6 +289,26 @@ public sealed class AppState
         Launch("Remote Desktop", Launcher.Rdp(ip));
     }
 
+    /// <summary>
+    /// True when SPICE will work for this VM: a viewer is installed and the VM's display is SPICE
+    /// (qxl). <paramref name="vga"/> is the VM's "vga" setting.
+    /// </summary>
+    public bool SpiceWorks(string? vga) => Tools.RemoteViewer is not null && vga is not null && vga.StartsWith("qxl", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A VM's graphical console: SPICE when it will work, otherwise the web console in the browser.</summary>
+    public async Task OpenConsoleAsync(Guest guest)
+    {
+        if (Client is null) return;
+        string? vga = null;
+        if (Tools.RemoteViewer is not null)
+        {
+            try { (await Client.GetConfigAsync(guest)).TryGetValue("vga", out vga); }
+            catch { /* can't read the config: fall back to the web console */ }
+        }
+        if (SpiceWorks(vga)) await OpenSpiceAsync(guest);
+        else OpenWebConsole(guest);
+    }
+
     public async Task OpenSpiceAsync(Guest guest)
     {
         if (Client is null) return;

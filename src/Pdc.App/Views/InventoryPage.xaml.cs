@@ -22,6 +22,7 @@ public sealed partial class InventoryPage : Page
     // Which guest's page is showing; null shows the list.
     private int? _guestId;
     private bool _selectedIsWindows;
+    private bool _selectedSpice; // the selected VM uses a SPICE display and a viewer is installed
     // Rows stay put between refreshes and are patched in place, so the list doesn't re-animate every 15 s.
     private readonly ObservableCollection<Grid> _rows = [];
 
@@ -265,7 +266,7 @@ public sealed partial class InventoryPage : Page
         if (g.IsPaused) { await Power(g, "resume"); return; }
         if (!g.IsRunning) { await Power(g, "start"); return; }
         if (g.Type == GuestType.Lxc) await _state.EnterContainerAsync(g);
-        else await _state.OpenSpiceAsync(g);
+        else await _state.OpenConsoleAsync(g);
     }
 
     private IEnumerable<Guest> Filter(IEnumerable<Guest> guests)
@@ -359,7 +360,7 @@ public sealed partial class InventoryPage : Page
         BtnHostShell.IsEnabled = true;
         if (!sameGuest) FillAbout(g, null);
 
-        if (!sameGuest) _selectedIsWindows = false; // a refresh of the same guest keeps what we know
+        if (!sameGuest) { _selectedIsWindows = false; _selectedSpice = false; } // a refresh of the same guest keeps what we know
         UpdatePrimary();
 
         // Windows VMs get Remote Desktop as their main action.
@@ -370,6 +371,7 @@ public sealed partial class InventoryPage : Page
                 var cfg = await client.GetConfigAsync(g);
                 if (_selected?.VmId != g.VmId) return;
                 _selectedIsWindows = !isCt && cfg.TryGetValue("ostype", out var os) && os.StartsWith("win", StringComparison.OrdinalIgnoreCase);
+                _selectedSpice = !isCt && _state.SpiceWorks(cfg.TryGetValue("vga", out var vga) ? vga : null);
                 UpdatePrimary();
                 FillAbout(g, cfg);
             }
@@ -422,13 +424,17 @@ public sealed partial class InventoryPage : Page
             : !g.IsRunning ? (g.Lock == "suspended" ? "Resume (from hibernation)" : "Start")
             : g.Type == GuestType.Lxc ? "Enter shell  (pct enter)"
             : _selectedIsWindows ? "Remote Desktop"
-            : "Open console (SPICE)";
+            : _selectedSpice ? "Open console (SPICE)"
+            : "Open console (web)";
         // Don't show the same action twice: the orange button already covers it.
         var running = g.IsRunning && !g.IsPaused && !g.IsTemplate;
         var isCt = g.Type == GuestType.Lxc;
         BtnEnter.Visibility = isCt && !running ? Visibility.Visible : Visibility.Collapsed;
         BtnRdp.Visibility = !isCt && !(running && _selectedIsWindows) ? Visibility.Visible : Visibility.Collapsed;
-        BtnSpice.Visibility = !isCt && !(running && !_selectedIsWindows) ? Visibility.Visible : Visibility.Collapsed;
+        var mainIsSpice = running && !_selectedIsWindows && _selectedSpice;
+        var mainIsWeb = running && !isCt && !_selectedIsWindows && !_selectedSpice;
+        BtnSpice.Visibility = !isCt && !mainIsSpice ? Visibility.Visible : Visibility.Collapsed;
+        BtnWeb.Visibility = mainIsWeb ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // ---------------------------------------------------------------- filters
@@ -484,7 +490,8 @@ public sealed partial class InventoryPage : Page
         if (!g.IsRunning) { await Power(g, "start"); return; }
         if (g.Type == GuestType.Lxc) await _state.EnterContainerAsync(g);
         else if (_selectedIsWindows) await _state.RdpToGuestAsync(g);
-        else await _state.OpenSpiceAsync(g);
+        else if (_selectedSpice) await _state.OpenSpiceAsync(g);
+        else _state.OpenWebConsole(g);
     }
 
     private void HostShell_Click(object sender, RoutedEventArgs e) => HostShellForSelected();
