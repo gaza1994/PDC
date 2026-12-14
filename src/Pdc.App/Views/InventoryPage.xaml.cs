@@ -497,7 +497,7 @@ public sealed partial class InventoryPage : Page
 
     private void HostShell_Click(object sender, RoutedEventArgs e) => HostShellForSelected();
     private void Enter_Click(object sender, RoutedEventArgs e) => EnterSelected();
-    private async void TextConsole_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.OpenTextConsoleAsync(g); }
+    private async void TextConsole_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SerialConsoleAsync(XamlRoot, g); }
     private async void Ssh_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.SshToGuestAsync(g); }
     private async void Rdp_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.RdpToGuestAsync(g); }
     private async void Spice_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.OpenSpiceAsync(g); }
