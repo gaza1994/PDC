@@ -44,6 +44,19 @@ dotnet publish (Join-Path $root 'src\Pdc.App') -c Release -r win-x64 --self-cont
     "-p:Version=$Version" "-p:PdcUpdateSource=$UpdateSource" -o $publish
 if ($LASTEXITCODE) { throw 'dotnet publish failed.' }
 
+# dotnet publish leaves out PDC's own compiled XAML (PDC.pri and the .xbf files) for an
+# unpackaged WinUI app, and without them the main window fails to load ("XAML parsing failed").
+# Copy them from the Release build output, keeping their folders.
+$built = Join-Path $root 'src\Pdc.App\bin\Release\net10.0-windows10.0.19041.0\win-x64'
+Copy-Item (Join-Path $built 'PDC.pri') $publish -Force
+Get-ChildItem $built -Recurse -Filter *.xbf | ForEach-Object {
+    $dest = Join-Path $publish $_.FullName.Substring($built.Length + 1)
+    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+    Copy-Item $_.FullName $dest -Force
+}
+if (-not (Test-Path (Join-Path $publish 'PDC.pri'))) { throw 'PDC.pri is missing from the release: the app would not start.' }
+if (-not (Get-ChildItem $publish -Recurse -Filter MainWindow.xbf)) { throw 'MainWindow.xbf is missing from the release: the app would not start.' }
+
 # pdc-term.exe (the terminal helper) must sit beside PDC.exe.
 if (-not (Test-Path (Join-Path $publish 'pdc-term.exe'))) {
     dotnet publish (Join-Path $root 'src\Pdc.Term') -c Release -r win-x64 --self-contained -o $publish
