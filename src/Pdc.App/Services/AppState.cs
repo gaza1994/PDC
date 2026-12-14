@@ -217,11 +217,11 @@ public sealed class AppState
     /// Opens a PVE API terminal (what the web UI's Shell button uses) in a native terminal tab.
     /// Works with the PDC login alone: no SSH keys, nothing to change on the host.
     /// </summary>
-    private async Task OpenApiTerminalAsync(string what, string apiPath, string title, string? initialInput = null)
+    private async Task OpenApiTerminalAsync(string what, string apiPath, string title, string? initialInput = null, int initialInputDelayMs = 0)
     {
         try
         {
-            var session = await Client!.CreateTermSessionAsync(apiPath, title, initialInput);
+            var session = await Client!.CreateTermSessionAsync(apiPath, title, initialInput, initialInputDelayMs: initialInputDelayMs);
             ConsoleLauncher.Start(Launcher.ApiTerminal(TermHandoff.Offer(session), title));
         }
         catch (Exception ex)
@@ -272,7 +272,12 @@ public sealed class AppState
         var g = await FreshAsync(guest);
         // The guest's own console over the API (pct console / qm terminal equivalent): any user with console rights.
         var title = g.Type == GuestType.Lxc ? $"CT {g.VmId} console" : $"VM {g.VmId} serial";
-        await OpenApiTerminalAsync("console", $"{Pdc.Core.Api.PveClient.GuestPath(g)}/termproxy", title);
+        // A serial login prompt is printed once, when the guest starts its getty, so a fresh tab is
+        // blank until a key is pressed. Press Enter for the user once the port has attached.
+        if (g.Type == GuestType.Qemu)
+            await OpenApiTerminalAsync("console", $"{Pdc.Core.Api.PveClient.GuestPath(g)}/termproxy", title, "\r", 800);
+        else
+            await OpenApiTerminalAsync("console", $"{Pdc.Core.Api.PveClient.GuestPath(g)}/termproxy", title);
     }
 
     public async Task SshToGuestAsync(Guest g)

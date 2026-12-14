@@ -55,7 +55,11 @@ internal static class Program
 
             var (cols, rows) = RawConsole.Size();
             await conn.ResizeAsync(cols, rows);
-            if (!string.IsNullOrEmpty(session.InitialInput)) await conn.SendInputAsync(session.InitialInput);
+            if (!string.IsNullOrEmpty(session.InitialInput))
+            {
+                if (session.InitialInputDelayMs > 0) await Task.Delay(session.InitialInputDelayMs);
+                await conn.SendInputAsync(session.InitialInput);
+            }
 
             var logout = new LogoutWatch();
             var output = Task.Run(async () =>

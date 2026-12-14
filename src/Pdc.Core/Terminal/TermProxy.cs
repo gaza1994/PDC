@@ -21,6 +21,7 @@ public sealed record TermSession
     public string? TokenAuth { get; init; }                // "user@realm!id=secret" (API token login)
     public string? PinnedFingerprint { get; init; }
     public string? InitialInput { get; init; }             // typed once the shell is up, e.g. "exec pct enter 101\r"
+    public int InitialInputDelayMs { get; init; }          // wait this long after connecting before typing it (serial ports attach late)
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

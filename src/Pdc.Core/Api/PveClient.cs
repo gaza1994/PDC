@@ -94,7 +94,7 @@ public sealed partial class PveClient : IDisposable
     public bool HasRootShell => _ticket is not null && IsRoot;
 
     /// <summary>Builds what pdc-term needs to open an API terminal at <paramref name="apiPath"/>.</summary>
-    public async Task<Terminal.TermSession> CreateTermSessionAsync(string apiPath, string title, string? initialInput = null, CancellationToken ct = default)
+    public async Task<Terminal.TermSession> CreateTermSessionAsync(string apiPath, string title, string? initialInput = null, CancellationToken ct = default, int initialInputDelayMs = 0)
     {
         await RenewTicketIfNeededAsync(ct);
         if (!IsAuthenticated) throw new InvalidOperationException("Not logged in.");
@@ -108,6 +108,7 @@ public sealed partial class PveClient : IDisposable
             TokenAuth = _apiTokenSecret is null ? null : $"{_profile.User}={_apiTokenSecret}",
             PinnedFingerprint = _profile.PinnedCertFingerprint,
             InitialInput = initialInput,
+            InitialInputDelayMs = initialInputDelayMs,
         };
     }
 
