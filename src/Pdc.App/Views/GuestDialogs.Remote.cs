@@ -142,10 +142,12 @@ public static partial class GuestDialogs
         dlg.IsPrimaryButtonEnabled = canRun;
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
 
-        State.Info(title, installed ? $"Starting xrdp in {name}…" : $"Installing xrdp in {name}. This can take a few minutes…");
         try
         {
-            var r = await client.AgentExecAsync(g, ["sh", "-c", RdpInstallScript], TimeSpan.FromMinutes(15));
+            var r = await Dialogs.WhileWorkingAsync(root, "Set up Remote Desktop",
+                installed ? $"Starting xrdp in {name}…"
+                          : $"Installing xrdp in {name}. This can take a few minutes. You can hide this box: PDC will connect when it's done.",
+                client.AgentExecAsync(g, ["sh", "-c", RdpInstallScript], TimeSpan.FromMinutes(15)));
             if (!r.Exited)
             {
                 State.Error(title, $"Still installing after 15 minutes; PDC stopped waiting. It may finish on its own: try Remote Desktop later.");
@@ -181,7 +183,8 @@ public static partial class GuestDialogs
 
         try
         {
-            var r = await client.AgentExecAsync(g, ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", RdpWindowsScript], TimeSpan.FromMinutes(1));
+            var r = await Dialogs.WhileWorkingAsync(root, "Set up Remote Desktop", $"Turning on Remote Desktop in {name}…",
+                client.AgentExecAsync(g, ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", RdpWindowsScript], TimeSpan.FromMinutes(1)));
             if (!r.Exited || r.ExitCode != 0 || !r.Output.Contains("RDP-READY"))
             {
                 State.Error(title, $"Set-up failed{(r.ExitCode is { } c ? $" (exit {c})" : "")}: {Tail(r.Error.Length > 0 ? r.Error : r.Output)}");

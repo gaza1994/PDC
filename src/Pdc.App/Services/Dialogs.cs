@@ -48,6 +48,35 @@ public static class Dialogs
         return (true, await workTask);
     }
 
+    /// <summary>
+    /// Shows a spinner box until a long job finishes, so it's clear something is happening.
+    /// "Hide" only closes the box: the job carries on and its result still comes back.
+    /// </summary>
+    public static async Task<T> WhileWorkingAsync<T>(XamlRoot root, string title, string message, Task<T> work)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(0, 4, 0, 4) };
+        panel.Children.Add(new ProgressRing { IsActive = true, Width = 24, Height = 24 });
+        panel.Children.Add(new TextBlock { Text = message, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 });
+        var dlg = new ContentDialog
+        {
+            XamlRoot = root, Title = title, Content = panel, CloseButtonText = "Hide",
+            DefaultButton = ContentDialogButton.None, RequestedTheme = ElementTheme.Dark,
+        };
+        var showTask = dlg.ShowAsync().AsTask();
+        if (await Task.WhenAny(work, showTask) == work)
+        {
+            dlg.Hide();
+            await showTask;
+        }
+        return await work;
+    }
+
+    /// <inheritdoc cref="WhileWorkingAsync{T}(XamlRoot, string, string, Task{T})"/>
+    public static Task WhileWorkingAsync(XamlRoot root, string title, string message, Task work) =>
+        WhileWorkingAsync(root, title, message, AsBool(work));
+
+    private static async Task<bool> AsBool(Task t) { await t; return true; }
+
     public static async Task<bool> ConfirmAsync(XamlRoot root, string title, string message, string primary, bool destructive = false)
     {
         var dlg = Create(root, title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, primary);

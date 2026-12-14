@@ -169,7 +169,10 @@ public static partial class GuestDialogs
         switch (await dlg.ShowAsync())
         {
             case ContentDialogResult.Primary:
-                await RunSerialSetUpAsync(g, cfg, waiting, running);
+                await Dialogs.WhileWorkingAsync(root, "Set up serial console",
+                    $"Setting up the serial console in {g.DisplayName}: " + (running ? "restarting it, " : "starting it, ") +
+                    "then turning on the login. This takes a minute or two. You can hide this box: the console opens when it's done.",
+                    RunSerialSetUpAsync(g, cfg, waiting, running));
                 break;
             case ContentDialogResult.Secondary:
                 State.OpenWebConsole(g);
