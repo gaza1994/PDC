@@ -19,6 +19,8 @@ public sealed partial class InventoryPage : Page
     private bool _wasBusy;
     private string _typeFilter = "all";
     private Guest? _selected;
+    // Which guest's page is showing; null shows the list.
+    private int? _guestId;
     private bool _selectedIsWindows;
     // Rows stay put between refreshes and are patched in place, so the list doesn't re-animate every 15 s.
     private readonly ObservableCollection<Grid> _rows = [];
@@ -37,9 +39,10 @@ public sealed partial class InventoryPage : Page
         _state.TasksChanged += OnInventoryChanged;
         _autoRefresh.Start();
         _live.Start();
-        ProfileCrumb.Text = _state.Profile?.ToString() ?? "";
         SetChip("all");
-        Render();
+        BuildHeaderRow();
+        if (e.Parameter is int vmid) ShowGuest(vmid);
+        else ShowList();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -81,37 +84,44 @@ public sealed partial class InventoryPage : Page
 
     // ---------------------------------------------------------------- rendering
 
+    /// <summary>Shows the full-width list.</summary>
+    public void ShowList()
+    {
+        _guestId = null;
+        ShowDetail(null);
+        GuestMode.Visibility = Visibility.Collapsed;
+        ListMode.Visibility = Visibility.Visible;
+        Render();
+    }
+
+    /// <summary>Shows one guest's own page.</summary>
+    public void ShowGuest(int vmid)
+    {
+        if (_guestId != vmid) _selected = null; // a different guest: start fresh
+        _guestId = vmid;
+        ListMode.Visibility = Visibility.Collapsed;
+        GuestMode.Visibility = Visibility.Visible;
+        GuestMode.ChangeView(null, 0, null, true);
+        Render();
+        _ = RefreshSelectedAsync();
+    }
+
     private void Render()
     {
         var guests = _state.Guests;
-        var nodes = _state.Nodes;
-        var vms = guests.Where(g => g.Type == GuestType.Qemu && !g.IsTemplate).ToList();
-        var cts = guests.Where(g => g.Type == GuestType.Lxc && !g.IsTemplate).ToList();
-
-        HostsCount.Text = nodes.Count.ToString();
-        HostsSub.Text = $"{nodes.Count(n => n.IsOnline)} online";
-        FillBar(HostsBar, nodes.Select(n => n.IsOnline), "PdcRunningBrush");
-        VmCount.Text = vms.Count.ToString();
-        VmSub.Text = $"{vms.Count(g => g.IsRunning)} running";
-        FillBar(VmBar, vms.Select(g => g.IsRunning), "PdcAccentBrush");
-        LxcCount.Text = cts.Count.ToString();
-        LxcSub.Text = $"{cts.Count(g => g.IsRunning)} running";
-        FillBar(LxcBar, cts.Select(g => g.IsRunning), "PdcLxcBrush");
-
         var filtered = Filter(guests).ToList();
-        var keep = _selected?.VmId;
         SyncRows(filtered);
-        CountText.Text = $"{filtered.Count} / {guests.Count}";
+        CountText.Text = filtered.Count == guests.Count
+            ? $"{guests.Count} · {guests.Count(g => g.IsRunning)} running"
+            : $"{filtered.Count} of {guests.Count}";
         EmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (keep is not null && _rows.FirstOrDefault(i => RowOf(i).Guest.VmId == keep) is { } item)
-        {
-            if (!ReferenceEquals(GuestList.SelectedItem, item)) GuestList.SelectedItem = item;
-            else if (_selected is { } sel && (RowOf(item).Busy is not null || _wasBusy))
-                ShowDetail(sel); // a task started or ended; the live numbers come from RefreshSelectedAsync
-        }
-        else
-            ShowDetail(null);
+        if (_guestId is not int id) return;
+        var g = guests.FirstOrDefault(x => x.VmId == id);
+        if (g is null) { if (guests.Count > 0) ShowDetail(null); return; }
+        if (_selected is null || _selected.VmId != id) ShowDetail(WithLive(g));
+        else if (_state.RunningTaskFor(id) is not null || _wasBusy || g.Lock != _selected.Lock)
+            ShowDetail(_selected with { Lock = g.Lock }); // a task started or ended; live numbers come from RefreshSelectedAsync
     }
 
     private static GuestRow RowOf(Grid row) => (GuestRow)row.Tag;
@@ -139,82 +149,116 @@ public sealed partial class InventoryPage : Page
         while (_rows.Count > guests.Count) _rows.RemoveAt(_rows.Count - 1);
     }
 
+    // Column widths shared by the heading row and every guest row: ID, name, type, status, CPU, memory, uptime, tags, action.
+    private static readonly GridLength[] Columns =
+    [
+        new(64), new(1, GridUnitType.Star), new(64), new(150), new(70), new(150), new(90), new(150), new(130),
+    ];
+
+    private static Grid ColumnsGrid()
+    {
+        var grid = new Grid { ColumnSpacing = 12 };
+        foreach (var w in Columns) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        return grid;
+    }
+
+    private void BuildHeaderRow()
+    {
+        HeaderRow.Children.Clear();
+        HeaderRow.ColumnDefinitions.Clear();
+        HeaderRow.ColumnSpacing = 12;
+        foreach (var w in Columns) HeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        string[] names = ["ID", "NAME", "TYPE", "STATUS", "CPU", "MEMORY", "UPTIME", "TAGS", ""];
+        for (var i = 0; i < names.Length; i++)
+        {
+            var t = new TextBlock { Text = names[i], Style = (Style)Application.Current.Resources["PdcCaps"] };
+            Grid.SetColumn(t, i);
+            HeaderRow.Children.Add(t);
+        }
+    }
+
     /// <summary>
     /// One list row, built in code. (An x:Bind DataTemplate here trips an internal error in the
     /// WinAppSDK 2.7 XAML compiler, so the rows are plain elements carrying their GuestRow in Tag.)
     /// </summary>
-    private static Grid BuildRow(GuestRow r)
+    private Grid BuildRow(GuestRow r)
     {
-        var grid = new Grid { Padding = new Thickness(2, 8, 2, 8), ColumnSpacing = 12 };
+        var grid = ColumnsGrid();
+        grid.Padding = new Thickness(12, 9, 12, 9);
+        grid.BorderBrush = GuestRow.Res("PdcBorderBrush");
+        grid.BorderThickness = new Thickness(0, 0, 0, 1);
         FillRow(grid, r);
         return grid;
     }
 
-    private static void FillRow(Grid grid, GuestRow r)
+    private void FillRow(Grid grid, GuestRow r)
     {
+        var g = r.Guest;
         grid.Tag = r;
         grid.Children.Clear();
-        grid.ColumnDefinitions.Clear();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var tile = new Border
+        var mono = (FontFamily)Application.Current.Resources["PdcMonoFont"];
+        void Cell(int col, UIElement e) { Grid.SetColumn((FrameworkElement)e, col); grid.Children.Add(e); }
+        TextBlock Text(string text, bool isMono = false, Brush? fg = null) => new()
         {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(7),
-            Background = GuestRow.Res("PdcSurfaceHoverBrush"),
-            Child = new FontIcon { Glyph = r.Glyph, FontSize = 15, Foreground = r.IconBrush },
+            Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            FontFamily = isMono ? mono : FontFamily.XamlAutoFontFamily, Foreground = fg ?? GuestRow.Res("PdcTextBrush"),
         };
-        grid.Children.Add(tile);
+        var dim = GuestRow.Res("PdcTextSecondaryBrush");
 
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
-        text.Children.Add(new TextBlock { Text = r.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        text.Children.Add(new TextBlock { Text = r.Subtitle, Style = (Style)Application.Current.Resources["PdcMono"] });
-        Grid.SetColumn(text, 1);
-        grid.Children.Add(text);
+        Cell(0, Text(g.VmId.ToString(), true, dim));
+        var name = Text(r.Name);
+        name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        if (g.IsTemplate) name.FontStyle = Windows.UI.Text.FontStyle.Italic;
+        Cell(1, name);
+        Cell(2, Text(g.Type == GuestType.Lxc ? "LXC" : "VM", false, dim));
 
-        var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-        status.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = r.StatusBrush, VerticalAlignment = VerticalAlignment.Center });
-        status.Children.Add(new TextBlock { Text = r.StatusText, FontSize = 12, Foreground = r.StatusBrush });
-        Grid.SetColumn(status, 2);
-        grid.Children.Add(status);
+        var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        var dot = new Ellipse { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center };
+        if (g.IsRunning || r.Busy is not null || g.IsLocked) dot.Fill = r.StatusBrush;
+        else { dot.Stroke = r.StatusBrush; dot.StrokeThickness = 1; }
+        status.Children.Add(dot);
+        status.Children.Add(new TextBlock { Text = r.StatusText, FontSize = 13, Foreground = r.StatusBrush, VerticalAlignment = VerticalAlignment.Center });
+        Cell(3, status);
+
+        Cell(4, Text(g.IsRunning ? $"{g.Cpu * 100:0.#}%" : "–", true));
+        Cell(5, Text(g.IsRunning ? $"{Fmt.Bytes(g.Mem)} / {Fmt.Bytes(g.MaxMem)}" : "–", true));
+        Cell(6, Text(g.IsRunning ? Fmt.Uptime(g.Uptime) : "–", true, dim));
+
+        var tags = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var tag in g.Tags.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(2))
+            tags.Children.Add(new Border
+            {
+                Background = GuestRow.Res("PdcAccentSubtleBrush"), CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 1, 7, 2),
+                Child = new TextBlock { Text = tag, FontSize = 11, Foreground = GuestRow.Res("PdcAccentTextBrush") },
+            });
+        Cell(7, tags);
+
+        var (label, enabled) = RowAction(g, r.Busy);
+        if (label is not null)
+        {
+            var b = new Button { Content = label, Style = (Style)Application.Current.Resources["PdcButton"], Padding = new Thickness(10, 3, 10, 4), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, IsEnabled = enabled };
+            b.Click += async (_, _) => await RunRowActionAsync(((GuestRow)grid.Tag).Guest);
+            Cell(8, b);
+        }
     }
 
-    /// <summary>A segmented bar: one segment per item (lit when on), or a proportional bar for large counts.</summary>
-    private static void FillBar(Grid bar, IEnumerable<bool> items, string onBrush)
+    /// <summary>The row's one button: a shell for containers, the console for VMs, Start when stopped.</summary>
+    private static (string? Label, bool Enabled) RowAction(Guest g, string? busy)
     {
-        var list = items.ToList();
-        bar.Children.Clear();
-        bar.ColumnDefinitions.Clear();
-        var on = (Brush)Application.Current.Resources[onBrush];
-        var off = (Brush)Application.Current.Resources["PdcTrackBrush"];
-        if (list.Count == 0)
-        {
-            bar.Children.Add(new Rectangle { Fill = off, RadiusX = 2, RadiusY = 2 });
-            return;
-        }
-        if (list.Count <= 16)
-        {
-            var ordered = list.OrderByDescending(x => x).ToList();
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var r = new Rectangle { Fill = ordered[i] ? on : off, RadiusX = 2, RadiusY = 2 };
-                Grid.SetColumn(r, i);
-                bar.Children.Add(r);
-            }
-        }
-        else
-        {
-            var lit = list.Count(x => x);
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(lit, 0.0001), GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(list.Count - lit, 0.0001), GridUnitType.Star) });
-            var a = new Rectangle { Fill = on, RadiusX = 2, RadiusY = 2 };
-            var b = new Rectangle { Fill = off, RadiusX = 2, RadiusY = 2 };
-            Grid.SetColumn(b, 1);
-            bar.Children.Add(a);
-            bar.Children.Add(b);
-        }
+        var locked = busy is not null || (g.IsLocked && g.Lock != "suspended");
+        if (g.IsTemplate) return ("Clone", true);
+        if (g.IsPaused) return ("Resume", !locked);
+        if (!g.IsRunning) return ("Start", !locked);
+        return (g.Type == GuestType.Lxc ? "Enter shell" : "Console", true);
+    }
+
+    private async Task RunRowActionAsync(Guest g)
+    {
+        if (g.IsTemplate) { await GuestDialogs.CloneAsync(XamlRoot, g); return; }
+        if (g.IsPaused) { await Power(g, "resume"); return; }
+        if (!g.IsRunning) { await Power(g, "start"); return; }
+        if (g.Type == GuestType.Lxc) await _state.EnterContainerAsync(g);
+        else await _state.OpenSpiceAsync(g);
     }
 
     private IEnumerable<Guest> Filter(IEnumerable<Guest> guests)
@@ -247,15 +291,16 @@ public sealed partial class InventoryPage : Page
         {
             if (!sameGuest) OnGuestSelected(g);
         }
-        NoSelection.Visibility = g is null ? Visibility.Visible : Visibility.Collapsed;
+        NoSelection.Visibility = g is null && _guestId is not null ? Visibility.Visible : Visibility.Collapsed;
         Detail.Visibility = g is null ? Visibility.Collapsed : Visibility.Visible;
         if (g is null) return;
 
         var isCt = g.Type == GuestType.Lxc;
-        KindText.Text = $"{(isCt ? "LXC" : "VM")} / {g.VmId}";
+        KindText.Text = $"{(isCt ? "CT" : "VM")} {g.VmId}";
         NameText.Text = string.IsNullOrWhiteSpace(g.Name) ? $"{g.VmId}" : g.Name;
-        HostText.Text = $"Host  ·  {g.Node}" + (g.Tags.Length > 0 ? $"   ·   {g.Tags.Replace(";", ", ")}" : "");
-        UptimeText.Text = g.IsRunning ? $"Up {Fmt.Uptime(g.Uptime)}" : "";
+        CrumbText.Text = NameText.Text;
+        HostText.Text = $"on {g.Node}";
+        UptimeText.Text = g.IsRunning ? $"up {Fmt.Uptime(g.Uptime)}" : "";
         UptimeText.Visibility = g.IsRunning ? Visibility.Visible : Visibility.Collapsed;
 
         var running = g.IsRunning;
@@ -266,7 +311,7 @@ public sealed partial class InventoryPage : Page
         StatusPill.Background = running ? GuestRow.Res("PdcRunningSubtleBrush") : GuestRow.Res("PdcSurfaceHoverBrush");
 
         CpuBar.Value = running ? Math.Clamp(g.Cpu * 100, 0, 100) : 0;
-        CpuText.Text = running ? $"{g.Cpu * 100:0.#}% of {g.MaxCpu} vCPU" : $"{g.MaxCpu} vCPU";
+        CpuText.Text = running ? $"{g.Cpu * 100:0.#}%  of {g.MaxCpu} vCPU" : $"{g.MaxCpu} vCPU";
         MemBar.Value = running ? Fmt.Percent(g.Mem, g.MaxMem) : 0;
         MemText.Text = running ? $"{Fmt.Bytes(g.Mem)} / {Fmt.Bytes(g.MaxMem)}" : Fmt.Bytes(g.MaxMem);
         DiskBar.Value = Fmt.Percent(g.Disk, g.MaxDisk);
@@ -303,22 +348,55 @@ public sealed partial class InventoryPage : Page
         BtnShutdown.IsEnabled = idle && running && !paused;
         BtnReboot.IsEnabled = idle && running && !paused;
         MenuStop.IsEnabled = running && !locked; // Stop still rescues a hung start or shutdown
+        BtnStop.IsEnabled = MenuStop.IsEnabled;
+        BtnHostShell.IsEnabled = true;
+        if (!sameGuest) FillAbout(g, null);
 
         if (!sameGuest) _selectedIsWindows = false; // a refresh of the same guest keeps what we know
         UpdatePrimary();
 
         // Windows VMs get Remote Desktop as their main action.
-        if (!isCt && !sameGuest && _state.Client is { } client)
+        if (!sameGuest && _state.Client is { } client)
         {
             try
             {
                 var cfg = await client.GetConfigAsync(g);
                 if (_selected?.VmId != g.VmId) return;
-                _selectedIsWindows = cfg.TryGetValue("ostype", out var os) && os.StartsWith("win", StringComparison.OrdinalIgnoreCase);
+                _selectedIsWindows = !isCt && cfg.TryGetValue("ostype", out var os) && os.StartsWith("win", StringComparison.OrdinalIgnoreCase);
                 UpdatePrimary();
+                FillAbout(g, cfg);
             }
             catch { /* config needs VM.Audit; keep defaults */ }
         }
+    }
+
+    /// <summary>The About card: what the guest is, where, and the bits of its config worth seeing at a glance.</summary>
+    private void FillAbout(Guest g, IReadOnlyDictionary<string, string>? cfg)
+    {
+        while (AboutPanel.Children.Count > 1) AboutPanel.Children.RemoveAt(1);
+        void Kv(string k, string? v)
+        {
+            if (string.IsNullOrWhiteSpace(v)) return;
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new TextBlock { Text = k, FontSize = 13, Foreground = GuestRow.Res("PdcTextSecondaryBrush") });
+            var val = new TextBlock { Text = v, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+            Grid.SetColumn(val, 1);
+            row.Children.Add(val);
+            AboutPanel.Children.Add(row);
+        }
+        string? C(string key) => cfg is not null && cfg.TryGetValue(key, out var v) ? v : null;
+        var isCt = g.Type == GuestType.Lxc;
+        Kv("Type", isCt ? (C("unprivileged") == "1" ? "Unprivileged container" : cfg is null ? "Container" : "Privileged container")
+                        : g.IsTemplate ? "VM template" : "Virtual machine");
+        Kv("OS", isCt ? C("ostype") : OsTypes.FirstOrDefault(o => o.Value == C("ostype")).Label);
+        Kv("Host", g.Node);
+        Kv("Resources", $"{g.MaxCpu} vCPU · {Fmt.Bytes(g.MaxMem)}" + (g.MaxDisk > 0 ? $" · {Fmt.Bytes(g.MaxDisk)} disk" : ""));
+        if (cfg is not null)
+            Kv("Start at boot", C("onboot") == "1" ? (C("startup") is { } st ? $"Yes ({st})" : "Yes") : "No");
+        Kv("Tags", g.Tags.Replace(";", ", "));
+        Kv("Notes", C("description")?.Split('\n').FirstOrDefault()?.Trim());
     }
 
     private static string LockExplanation(Guest g) => g.Lock switch
@@ -335,9 +413,15 @@ public sealed partial class InventoryPage : Page
         PrimaryActionText.Text = g.IsTemplate ? "Clone template"
             : g.IsPaused ? "Resume"
             : !g.IsRunning ? (g.Lock == "suspended" ? "Resume (from hibernation)" : "Start")
-            : g.Type == GuestType.Lxc ? "Enter container  (pct enter)"
+            : g.Type == GuestType.Lxc ? "Enter shell  (pct enter)"
             : _selectedIsWindows ? "Remote Desktop"
             : "Open console (SPICE)";
+        // Don't show the same action twice: the orange button already covers it.
+        var running = g.IsRunning && !g.IsPaused && !g.IsTemplate;
+        var isCt = g.Type == GuestType.Lxc;
+        BtnEnter.Visibility = isCt && !running ? Visibility.Visible : Visibility.Collapsed;
+        BtnRdp.Visibility = !isCt && !(running && _selectedIsWindows) ? Visibility.Visible : Visibility.Collapsed;
+        BtnSpice.Visibility = !isCt && !(running && !_selectedIsWindows) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------- filters
@@ -362,11 +446,12 @@ public sealed partial class InventoryPage : Page
         }
     }
 
-    private void GuestList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        ShowDetail(((GuestList.SelectedItem as FrameworkElement)?.Tag as GuestRow)?.Guest);
+    private void GuestList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if ((e.ClickedItem as FrameworkElement)?.Tag is GuestRow r) App.MainWindow?.Navigate("guest", r.Guest.VmId);
+    }
 
-    private void GuestList_DoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e) =>
-        PrimaryAction_Click(sender, e);
+    private void BackToList_Click(object sender, RoutedEventArgs e) => App.MainWindow?.Navigate("guests");
 
     // ---------------------------------------------------------------- actions
 
@@ -438,8 +523,5 @@ public sealed partial class InventoryPage : Page
 
     private async void Delete_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.DeleteAsync(XamlRoot, g); }
 
-    private async void NewLxc_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CreateLxcAsync(XamlRoot);
-    private async void NewVm_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CreateVmAsync(XamlRoot);
-    private async void NewClone_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CloneAsync(XamlRoot, null);
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await _state.RefreshAsync();
 }

@@ -34,8 +34,16 @@ public static class Ui
 
     public static void Highlight(Button chip, bool on)
     {
+        if (chip.Style == Application.Current.Resources["PdcTab"])
+        {
+            // Page tabs: bright text over a 2px accent underline.
+            chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.BorderBrush = on ? Brush("PdcAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.Foreground = on ? Brush("PdcTextBrush") : Brush("PdcTextSecondaryBrush");
+            return;
+        }
         chip.Background = on ? Brush("PdcAccentSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        chip.Foreground = on ? Brush("PdcAccentBrush") : Brush("PdcTextBrush");
+        chip.Foreground = on ? Brush("PdcAccentTextBrush") : Brush("PdcTextBrush");
     }
 
     /// <summary>A card-like row: icon, title, subtitle and action buttons.</summary>
@@ -97,13 +105,14 @@ public static class Ui
 public sealed class Tabs
 {
     private readonly StackPanel _root = new() { Spacing = 14 };
-    private readonly WrapPanel _chips = new() { Spacing = 6 };
+    private readonly WrapPanel _chips = new() { Spacing = 0 };
     private readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly List<(string Key, Button Chip, Func<FrameworkElement> Make)> _tabs = [];
 
     public Tabs()
     {
-        _root.Children.Add(_chips);
+        // Underlined tabs on a hairline, like the guest and host pages.
+        _root.Children.Add(new Border { Child = _chips, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Ui.Brush("PdcBorderBrush") });
         _root.Children.Add(_host);
     }
 
@@ -112,7 +121,7 @@ public sealed class Tabs
 
     public Tabs Add(string key, string label, Func<FrameworkElement> make)
     {
-        var chip = new Button { Content = label, Tag = key, Style = Ui.Style("PdcChip") };
+        var chip = new Button { Content = label, Tag = key, Style = Ui.Style("PdcTab") };
         chip.Click += (_, _) => Show(key);
         _chips.Children.Add(chip);
         _tabs.Add((key, chip, make));

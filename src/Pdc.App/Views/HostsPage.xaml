@@ -13,7 +13,6 @@
         </Grid.RowDefinitions>
         <Grid>
             <StackPanel Spacing="4">
-                <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
                 <TextBlock Text="Hosts" Style="{StaticResource PdcPageTitle}" />
             </StackPanel>
             <Button Style="{StaticResource PdcButton}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Click="Refresh_Click">

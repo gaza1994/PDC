@@ -6,16 +6,22 @@
     Background="{StaticResource PdcBgBrush}">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="28,20" Spacing="18">
+        <StackPanel Padding="24,14,24,24" Spacing="16">
             <Grid>
                 <StackPanel Spacing="4">
-                    <HyperlinkButton Content="&#x2190; Hosts" Click="Back_Click" Padding="0" />
-                    <TextBlock x:Name="TitleText" Style="{StaticResource PdcPageTitle}" />
-                    <TextBlock x:Name="SubText" Style="{StaticResource PdcLabel}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <HyperlinkButton Content="Hosts" Click="Back_Click" Padding="0" FontSize="12" Foreground="{StaticResource PdcTextSecondaryBrush}" />
+                        <TextBlock Text="/" FontSize="12" Foreground="{StaticResource PdcTextSecondaryBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="CrumbText" FontSize="12" Foreground="{StaticResource PdcTextSecondaryBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock x:Name="TitleText" Style="{StaticResource PdcPageTitle}" />
+                        <TextBlock x:Name="SubText" Style="{StaticResource PdcMono}" VerticalAlignment="Center" />
+                    </StackPanel>
                 </StackPanel>
-                <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
             </Grid>
-            <Border Style="{StaticResource PdcCard}" Padding="18">
+            <Border>
                 <ContentControl x:Name="Body" HorizontalContentAlignment="Stretch" />
             </Border>
         </StackPanel>

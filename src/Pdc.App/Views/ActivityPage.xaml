@@ -12,7 +12,6 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <StackPanel Spacing="4">
-            <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
             <TextBlock Text="Activity" Style="{StaticResource PdcPageTitle}" />
             <TextBlock Text="Recent tasks across the cluster, from PDC, the web UI or anywhere else. Select one to see its log." Style="{StaticResource PdcLabel}" />
         </StackPanel>

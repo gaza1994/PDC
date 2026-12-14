@@ -40,7 +40,7 @@ public sealed class TrackedTask(string title, string node, string upid, DateTime
     public bool Succeeded { get => _succeeded; set { if (SetProperty(ref _succeeded, value)) OnPropertyChanged(nameof(StatusBrush)); } }
 
     public Microsoft.UI.Xaml.Media.Brush StatusBrush =>
-        GuestRow.Res(IsRunning ? "PdcAccentBrush" : Succeeded ? "PdcTextSecondaryBrush" : "PdcDangerBrush");
+        GuestRow.Res(IsRunning ? "PdcBusyBrush" : Succeeded ? "PdcTextSecondaryBrush" : "PdcDangerBrush");
 
     public string Subtitle =>
         (Started.Date == DateTime.Today ? $"{Started:HH:mm:ss}" : $"{Started:dd MMM HH:mm}")

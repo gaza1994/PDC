@@ -15,7 +15,6 @@
         <!-- Header -->
         <Grid>
             <StackPanel Spacing="4">
-                <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
                 <TextBlock Text="Images" Style="{StaticResource PdcPageTitle}" />
                 <TextBlock Text="ISO images for VMs and templates for containers, on your node's storages." Style="{StaticResource PdcLabel}" />
             </StackPanel>

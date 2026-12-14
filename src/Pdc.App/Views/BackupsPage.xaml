@@ -16,7 +16,6 @@
         <!-- Header -->
         <Grid>
             <StackPanel Spacing="4">
-                <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
                 <TextBlock Text="Backups" Style="{StaticResource PdcPageTitle}" />
                 <TextBlock Text="Back up guests, restore them, and schedule backup jobs." Style="{StaticResource PdcLabel}" />
             </StackPanel>

@@ -12,6 +12,8 @@ public sealed partial class HostPage : Page
 {
     private readonly AppState _state = AppState.Current;
     private string _node = "";
+    /// <summary>The host this page shows.</summary>
+    public string Node => _node;
     private readonly Tabs _tabs = new();
 
     public HostPage() => InitializeComponent();
@@ -22,7 +24,9 @@ public sealed partial class HostPage : Page
     {
         _node = e.Parameter as string ?? _state.Nodes.FirstOrDefault()?.Name ?? "";
         TitleText.Text = _node;
-        SubText.Text = "Host";
+        CrumbText.Text = _node;
+        var info = _state.Nodes.FirstOrDefault(n => n.Name == _node);
+        SubText.Text = info is null ? "" : info.IsOnline ? $"online · up {Fmt.Uptime(info.Uptime)}" : "offline";
         BuildHeader();
         _tabs.Add("summary", "Summary", SummaryView)
              .Add("updates", "Updates", UpdatesView)

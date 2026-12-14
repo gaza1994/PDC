@@ -7,15 +7,69 @@
 
     <Grid x:Name="Root" Background="{StaticResource PdcBgBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="36" />
+            <RowDefinition Height="48" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Title bar -->
-        <Grid x:Name="TitleBar" Background="{StaticResource PdcSidebarBrush}">
-            <StackPanel Orientation="Horizontal" Spacing="10" Margin="14,0" VerticalAlignment="Center">
-                <Image Source="ms-appx:///Assets/pdc.png" Width="16" Height="16" />
-                <TextBlock Text="PDC: PVE Desktop Client" FontSize="12" Foreground="{StaticResource PdcTextSecondaryBrush}" />
+        <!-- Top bar: drag area (logo, session), the Ctrl+K search, Activity and New. The system
+             caption buttons sit over the right-hand 140 px. -->
+        <Grid x:Name="TopBar" Background="{StaticResource PdcBarBrush}" BorderBrush="{StaticResource PdcBorderBrush}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="140" />
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="DragArea" Orientation="Horizontal" Spacing="10" Padding="16,0,24,0" Background="Transparent" MinWidth="220">
+                <Image Source="ms-appx:///Assets/pdc.png" Width="18" Height="18" VerticalAlignment="Center" />
+                <TextBlock Text="PDC" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock x:Name="SessionText" FontSize="13" Foreground="{StaticResource PdcTextSecondaryBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Button x:Name="SearchButton" Grid.Column="1" Visibility="Collapsed" Click="Search_Click" HorizontalAlignment="Stretch" MaxWidth="520"
+                    HorizontalContentAlignment="Stretch" Height="32" Padding="10,0" CornerRadius="6"
+                    Background="{StaticResource PdcBgBrush}" BorderBrush="#4A4A4A" BorderThickness="1"
+                    ToolTipService.ToolTip="Search guests, hosts, pages and actions (Ctrl+K)">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE721;" FontSize="13" Foreground="{StaticResource PdcTextSecondaryBrush}" />
+                    <TextBlock Grid.Column="1" Text="Jump to a guest, host, setting or action…" FontSize="13"
+                               Foreground="{StaticResource PdcTextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Border Grid.Column="2" BorderBrush="#4A4A4A" BorderThickness="1" CornerRadius="4" Padding="5,0">
+                        <TextBlock Text="Ctrl K" FontFamily="{StaticResource PdcMonoFont}" FontSize="11" Foreground="{StaticResource PdcTextSecondaryBrush}" />
+                    </Border>
+                </Grid>
+            </Button>
+
+            <StackPanel x:Name="TopActions" Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="16,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
+                <Button x:Name="ActivityButton" Style="{StaticResource PdcButton}" Height="32" Click="Activity_Click"
+                        ToolTipService.ToolTip="Tasks from PDC, the web UI and scheduled jobs">
+                    <TextBlock x:Name="ActivityButtonText" Text="Activity" />
+                </Button>
+                <DropDownButton Height="32" CornerRadius="6" Padding="14,0" Background="{StaticResource PdcAccentBrush}"
+                                Foreground="#1A1A1A" BorderThickness="0" FontWeight="SemiBold" Content="New">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem Text="Container (LXC)…" Click="NewLxc_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7B8;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Virtual machine…" Click="NewVm_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7F4;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="VM from cloud image…" Click="NewCloudVm_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE753;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Clone from template…" Click="NewClone_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
             </StackPanel>
         </Grid>
 
@@ -25,82 +79,21 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Sidebar -->
+            <!-- Sidebar: built in code (MainWindow.Nav.cs) so Guests and Hosts can open out. -->
             <Border x:Name="Sidebar" Background="{StaticResource PdcSidebarBrush}"
                     BorderBrush="{StaticResource PdcBorderBrush}" BorderThickness="0,0,1,0">
-                <Grid Padding="14,16">
+                <Grid Padding="8,12,8,12">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-
-                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="2,0,0,26">
-                        <Image Source="ms-appx:///Assets/pdc.png" Width="30" Height="30" />
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="PDC" FontSize="20" FontWeight="Bold" LineHeight="20" />
-                            <TextBlock Text="PVE DESKTOP CLIENT" Style="{StaticResource PdcCaps}" FontSize="9" />
-                        </StackPanel>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="1" Spacing="4">
-                        <TextBlock Text="WORKSPACE" Style="{StaticResource PdcCaps}" Margin="4,0,0,6" />
-                        <Button x:Name="NavInventory" Style="{StaticResource PdcNavButton}" Tag="inventory" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xF0E2;" FontSize="15" />
-                                <TextBlock Text="Inventory" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="NavHosts" Style="{StaticResource PdcNavButton}" Tag="hosts" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE968;" FontSize="15" />
-                                <TextBlock Text="Hosts" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="NavImages" Style="{StaticResource PdcNavButton}" Tag="images" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE958;" FontSize="15" />
-                                <TextBlock Text="Images" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="NavBackups" Style="{StaticResource PdcNavButton}" Tag="backups" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE74E;" FontSize="15" />
-                                <TextBlock Text="Backups" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="NavDatacenter" Style="{StaticResource PdcNavButton}" Tag="datacenter" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE912;" FontSize="15" />
-                                <TextBlock Text="Datacenter" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="NavActivity" Style="{StaticResource PdcNavButton}" Tag="activity" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE9D9;" FontSize="15" />
-                                <TextBlock Text="Activity" />
-                                <Border x:Name="ActivityBadge" Visibility="Collapsed" Background="{StaticResource PdcAccentBrush}"
-                                        CornerRadius="8" Padding="6,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="ActivityBadgeText" FontSize="11" Foreground="#1C1714" FontWeight="SemiBold" />
-                                </Border>
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="NavSettings" Style="{StaticResource PdcNavButton}" Tag="settings" Click="Nav_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE713;" FontSize="15" />
-                                <TextBlock Text="Settings" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="2" Spacing="10">
-                        <Rectangle Height="1" Fill="{StaticResource PdcBorderBrush}" Margin="0,0,0,6" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource PdcRunningBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="SessionText" FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="170" />
-                        </StackPanel>
-                        <HyperlinkButton Content="Disconnect" Padding="0" Click="Disconnect_Click"
-                                         Foreground="{StaticResource PdcTextBrush}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="NavPanel" Spacing="1" />
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="1" Spacing="8" Padding="6,10,6,0" BorderBrush="{StaticResource PdcBorderBrush}" BorderThickness="0,1,0,0">
+                        <StackPanel x:Name="NodeStatusPanel" Spacing="6" />
+                        <HyperlinkButton Content="Disconnect" Padding="0" Click="Disconnect_Click" FontSize="12"
+                                         Foreground="{StaticResource PdcTextSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -114,6 +107,11 @@
                      Background="{StaticResource PdcSurfaceBrush}" BorderBrush="{StaticResource PdcBorderBrush}"
                      BorderThickness="1" CornerRadius="8">
             </InfoBar>
+        </Grid>
+
+        <!-- Command palette (Ctrl+K): a dimmed overlay over everything, card near the top. -->
+        <Grid x:Name="PaletteLayer" Grid.RowSpan="2" Visibility="Collapsed" Background="#990A0A0A" Tapped="PaletteLayer_Tapped">
+            <Border x:Name="PaletteHost" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="20,90,20,20" />
         </Grid>
     </Grid>
 </Window>

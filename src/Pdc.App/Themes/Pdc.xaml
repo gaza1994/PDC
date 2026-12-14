@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  PDC theme: warm near-black surfaces, thin borders, an amber accent, green for running and
-  sand for containers. Inspired by the look of Kofysh/Proxmox-Desktop, written from scratch.
+  PDC theme "A2": Proxmox-style orange (#E26D00) on muted grey (#262626). Dark bars and cards,
+  green for running, blue for busy, grey for stopped. Text on orange is near-black for contrast.
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -10,45 +10,58 @@
     <!-- Re-point the WinUI accent at our amber so built-in controls follow it -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-            <Color x:Key="SystemAccentColor">#F28C38</Color>
-            <Color x:Key="SystemAccentColorLight1">#F6A060</Color>
-            <Color x:Key="SystemAccentColorLight2">#F8B480</Color>
-            <Color x:Key="SystemAccentColorLight3">#FBC9A3</Color>
-            <Color x:Key="SystemAccentColorDark1">#D9772A</Color>
-            <Color x:Key="SystemAccentColorDark2">#B5611F</Color>
-            <Color x:Key="SystemAccentColorDark3">#8C4A16</Color>
-            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#1C1714" />
-            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#3A271B" />
-            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#43301F" />
-            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#4A3422" />
-            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#272320" />
-            <SolidColorBrush x:Key="TextControlBackground" Color="#1E1B19" />
-            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#272320" />
-            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1E1B19" />
-            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#302B27" />
-            <SolidColorBrush x:Key="ContentDialogBackground" Color="#1E1B19" />
-        </ResourceDictionary>
+            <Color x:Key="SystemAccentColor">#E26D00</Color>
+            <Color x:Key="SystemAccentColorLight1">#F08A2A</Color>
+            <Color x:Key="SystemAccentColorLight2">#F5A355</Color>
+            <Color x:Key="SystemAccentColorLight3">#FAC08A</Color>
+            <Color x:Key="SystemAccentColorDark1">#C25E00</Color>
+            <Color x:Key="SystemAccentColorDark2">#A04E00</Color>
+            <Color x:Key="SystemAccentColorDark3">#7A3C00</Color>
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#1A1A1A" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#4A3117" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#55391B" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#5E3F1E" />
+            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#303030" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#2A2A2A" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#4A4A4A" />
+            <SolidColorBrush x:Key="ContentDialogBackground" Color="#2B2B2B" />
+            <!-- Underlined page tab: selection is shown in code (accent text and a 2px accent underline) -->
+    <Style x:Key="PdcTab" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="2,10,2,9" />
+        <Setter Property="Margin" Value="0,0,18,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0,0,0,2" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+</ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
     <!-- Palette -->
-    <Color x:Key="PdcBgColor">#141210</Color>
-    <Color x:Key="PdcSidebarColor">#181614</Color>
-    <Color x:Key="PdcSurfaceColor">#1E1B19</Color>
-    <Color x:Key="PdcSurfaceHoverColor">#272320</Color>
-    <Color x:Key="PdcBorderColor">#302B27</Color>
-    <Color x:Key="PdcTextColor">#F2EEEA</Color>
-    <Color x:Key="PdcTextSecondaryColor">#A39A92</Color>
-    <Color x:Key="PdcTextTertiaryColor">#6F6760</Color>
-    <Color x:Key="PdcAccentColor">#F28C38</Color>
-    <Color x:Key="PdcAccentHoverColor">#F6A060</Color>
-    <Color x:Key="PdcAccentPressedColor">#D9772A</Color>
-    <Color x:Key="PdcAccentSubtleColor">#3A271B</Color>
-    <Color x:Key="PdcRunningColor">#9CC27A</Color>
-    <Color x:Key="PdcRunningSubtleColor">#26321F</Color>
-    <Color x:Key="PdcStoppedColor">#8A817A</Color>
-    <Color x:Key="PdcLxcColor">#E3BE85</Color>
-    <Color x:Key="PdcDangerColor">#E5675C</Color>
-    <Color x:Key="PdcTrackColor">#34302C</Color>
+    <Color x:Key="PdcBgColor">#262626</Color>
+    <Color x:Key="PdcSidebarColor">#1E1E1E</Color>
+    <Color x:Key="PdcSurfaceColor">#1E1E1E</Color>
+    <Color x:Key="PdcSurfaceHoverColor">#333333</Color>
+    <Color x:Key="PdcBorderColor">#3A3A3A</Color>
+    <Color x:Key="PdcTextColor">#F2F2F2</Color>
+    <Color x:Key="PdcTextSecondaryColor">#ABABAB</Color>
+    <Color x:Key="PdcTextTertiaryColor">#999999</Color>
+    <Color x:Key="PdcAccentColor">#E26D00</Color>
+    <Color x:Key="PdcAccentHoverColor">#F08A2A</Color>
+    <Color x:Key="PdcAccentPressedColor">#C25E00</Color>
+    <Color x:Key="PdcAccentSubtleColor">#4A3117</Color>
+    <Color x:Key="PdcRunningColor">#3FB97F</Color>
+    <Color x:Key="PdcRunningSubtleColor">#16302A</Color>
+    <Color x:Key="PdcStoppedColor">#A8A8A8</Color>
+    <Color x:Key="PdcLxcColor">#E8C27A</Color>
+    <Color x:Key="PdcDangerColor">#FF8A80</Color>
+    <Color x:Key="PdcTrackColor">#3A3A3A</Color>
+    <Color x:Key="PdcBusyColor">#6CB6FF</Color>
+    <Color x:Key="PdcBusySubtleColor">#1B2B3B</Color>
+    <Color x:Key="PdcAccentTextColor">#FF9B45</Color>
+    <Color x:Key="PdcBarColor">#1E1E1E</Color>
 
     <SolidColorBrush x:Key="PdcBgBrush" Color="{StaticResource PdcBgColor}" />
     <SolidColorBrush x:Key="PdcSidebarBrush" Color="{StaticResource PdcSidebarColor}" />
@@ -66,16 +79,20 @@
     <SolidColorBrush x:Key="PdcLxcBrush" Color="{StaticResource PdcLxcColor}" />
     <SolidColorBrush x:Key="PdcDangerBrush" Color="{StaticResource PdcDangerColor}" />
     <SolidColorBrush x:Key="PdcTrackBrush" Color="{StaticResource PdcTrackColor}" />
+    <SolidColorBrush x:Key="PdcBusyBrush" Color="{StaticResource PdcBusyColor}" />
+    <SolidColorBrush x:Key="PdcBusySubtleBrush" Color="{StaticResource PdcBusySubtleColor}" />
+    <SolidColorBrush x:Key="PdcAccentTextBrush" Color="{StaticResource PdcAccentTextColor}" />
+    <SolidColorBrush x:Key="PdcBarBrush" Color="{StaticResource PdcBarColor}" />
 
     <FontFamily x:Key="PdcMonoFont">Cascadia Mono, Consolas</FontFamily>
-    <CornerRadius x:Key="PdcCardRadius">10</CornerRadius>
-    <CornerRadius x:Key="PdcControlRadius">7</CornerRadius>
+    <CornerRadius x:Key="PdcCardRadius">8</CornerRadius>
+    <CornerRadius x:Key="PdcControlRadius">6</CornerRadius>
 
 
     <!-- Text -->
     <Style x:Key="PdcPageTitle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="38" />
-        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="FontSize" Value="24" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{StaticResource PdcTextBrush}" />
     </Style>
     <Style x:Key="PdcSectionTitle" TargetType="TextBlock">
@@ -117,7 +134,7 @@
     <Style x:Key="PdcButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
         <Setter Property="Padding" Value="12,6" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="#303030" />
         <Setter Property="BorderBrush" Value="{StaticResource PdcBorderBrush}" />
     </Style>
     <!-- Filter chip: selection is shown by setting Background to PdcAccentSubtleBrush in code -->
@@ -135,5 +152,14 @@
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <!-- Underlined page tab: selection is shown in code (accent text and a 2px accent underline) -->
+    <Style x:Key="PdcTab" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="2,10,2,9" />
+        <Setter Property="Margin" Value="0,0,18,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0,0,0,2" />
+        <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
 </ResourceDictionary>

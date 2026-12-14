@@ -8,7 +8,6 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="28,20" Spacing="18">
             <StackPanel Spacing="4">
-                <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
                 <TextBlock Text="Datacenter" Style="{StaticResource PdcPageTitle}" />
                 <TextBlock Text="Settings that apply to every node: storage, access, firewall, notifications and more." Style="{StaticResource PdcLabel}" />
             </StackPanel>

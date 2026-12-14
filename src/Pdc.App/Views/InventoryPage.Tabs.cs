@@ -81,8 +81,16 @@ public sealed partial class InventoryPage
 
     private static void Highlight(Button chip, bool on)
     {
+        if (chip.Style == Application.Current.Resources["PdcTab"])
+        {
+            // Page tabs: accent text over a 2px accent underline.
+            chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.BorderBrush = on ? GuestRow.Res("PdcAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            chip.Foreground = on ? GuestRow.Res("PdcTextBrush") : GuestRow.Res("PdcTextSecondaryBrush");
+            return;
+        }
         chip.Background = on ? GuestRow.Res("PdcAccentSubtleBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        chip.Foreground = on ? GuestRow.Res("PdcAccentBrush") : GuestRow.Res("PdcTextBrush");
+        chip.Foreground = on ? GuestRow.Res("PdcAccentTextBrush") : GuestRow.Res("PdcTextBrush");
     }
 
     // ---------------------------------------------------------------- graphs
@@ -94,7 +102,20 @@ public sealed partial class InventoryPage
         _memChart = new MiniChart { Title = "Memory" };
         _netChart = new MiniChart { Title = "Network  (in / out)" };
         _diskChart = new MiniChart { Title = "Disk I/O  (read / write)" };
-        foreach (var c in new[] { _cpuChart, _memChart, _netChart, _diskChart }) ChartsPanel.Children.Add(c);
+        // Two by two now the guest has a whole page.
+        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 12 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var charts = new[] { _cpuChart, _memChart, _netChart, _diskChart };
+        for (var i = 0; i < charts.Length; i++)
+        {
+            Grid.SetColumn(charts[i], i % 2);
+            Grid.SetRow(charts[i], i / 2);
+            grid.Children.Add(charts[i]);
+        }
+        ChartsPanel.Children.Add(grid);
     }
 
     private void Range_Click(object sender, RoutedEventArgs e)

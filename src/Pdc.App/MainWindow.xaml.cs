@@ -2,7 +2,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Pdc.App.Services;
 using Pdc.App.Views;
 using Windows.System;
@@ -12,9 +11,10 @@ namespace Pdc.App;
 public sealed partial class MainWindow : Window
 {
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Dictionary<string, Type> _pages = new()
     {
-        ["inventory"] = typeof(InventoryPage),
+        ["home"] = typeof(HomePage),
         ["hosts"] = typeof(HostsPage),
         ["images"] = typeof(ImagesPage),
         ["backups"] = typeof(BackupsPage),
@@ -27,18 +27,20 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(TitleBar);
+        SetTitleBar(DragArea);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "pdc.ico"));
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 860));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         if (AppWindow.TitleBar is { } tb)
         {
+            tb.PreferredHeightOption = TitleBarHeightOption.Tall;
             tb.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
             tb.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         }
 
         var state = AppState.Current;
         state.Notify += ShowToast;
-        state.Tasks.CollectionChanged += (_, _) => UpdateActivityBadge();
+        state.Tasks.CollectionChanged += (_, _) => UpdateActivity();
+        state.InventoryChanged += (_, _) => { if (Sidebar.Visibility == Visibility.Visible) RebuildNav(); };
         _toastTimer.Tick += (_, _) => { Toast.IsOpen = false; _toastTimer.Stop(); };
         // Task history and progress, from PDC and anywhere else (web UI, other users, backups).
         _taskTimer.Tick += async (_, _) => await AppState.Current.SyncTasksAsync();
@@ -47,13 +49,15 @@ public sealed partial class MainWindow : Window
         ShowLogin();
     }
 
-    private readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(3) };
-
     public void ShowLogin()
     {
         _taskTimer.Stop();
+        ClosePalette();
         Sidebar.Visibility = Visibility.Collapsed;
         SidebarColumn.Width = new GridLength(0);
+        SearchButton.Visibility = Visibility.Collapsed;
+        TopActions.Visibility = Visibility.Collapsed;
+        SessionText.Text = "PVE Desktop Client";
         ContentFrame.Navigate(typeof(LoginPage));
     }
 
@@ -61,44 +65,67 @@ public sealed partial class MainWindow : Window
     {
         Sidebar.Visibility = Visibility.Visible;
         SidebarColumn.Width = new GridLength(230);
+        SearchButton.Visibility = Visibility.Visible;
+        TopActions.Visibility = Visibility.Visible;
         var p = AppState.Current.Profile!;
-        SessionText.Text = $"{AppState.Current.Client!.Username} @ {p}";
-        Navigate("inventory");
+        SessionText.Text = $"{p.Name} · {AppState.Current.Client!.Username}";
+        _navSignature = "";
+        Navigate("home");
         _ = AppState.Current.SyncTasksAsync();
         _taskTimer.Start();
     }
 
-    /// <summary>Opens the management page for one node (from the Hosts page).</summary>
-    public void OpenHost(string node)
-    {
-        ContentFrame.Navigate(typeof(HostPage), node);
-        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavBackups, NavDatacenter, NavActivity, NavSettings })
-        {
-            var selected = b == NavHosts;
-            b.Background = selected ? (Brush)Application.Current.Resources["PdcAccentSubtleBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            b.Foreground = selected ? (Brush)Application.Current.Resources["PdcAccentBrush"] : (Brush)Application.Current.Resources["PdcTextBrush"];
-        }
-    }
+    /// <summary>Opens the page for one node.</summary>
+    public void OpenHost(string node) => Navigate("host", node);
 
-    public void Navigate(string key)
-    {
-        if (!_pages.TryGetValue(key, out var type)) return;
-        if (ContentFrame.CurrentSourcePageType != type) ContentFrame.Navigate(type);
-        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavBackups, NavDatacenter, NavActivity, NavSettings })
-        {
-            var selected = (string)b.Tag == key;
-            b.Background = selected ? (Brush)Application.Current.Resources["PdcAccentSubtleBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            b.Foreground = selected ? (Brush)Application.Current.Resources["PdcAccentBrush"] : (Brush)Application.Current.Resources["PdcTextBrush"];
-        }
-    }
+    /// <summary>Opens the page for one guest.</summary>
+    public void OpenGuest(int vmid) => Navigate("guest", vmid);
 
-    private void Nav_Click(object sender, RoutedEventArgs e) => Navigate((string)((Button)sender).Tag);
+    /// <summary>
+    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), images, backups,
+    /// activity, datacenter or settings. The sidebar follows: Guests opens out on a guest's page,
+    /// Hosts on a host's page.
+    /// </summary>
+    public void Navigate(string key, object? arg = null)
+    {
+        if (key == "inventory") key = "guests";
+        switch (key)
+        {
+            case "guests":
+                if (ContentFrame.Content is InventoryPage list) list.ShowList();
+                else ContentFrame.Navigate(typeof(InventoryPage));
+                break;
+            case "guest" when arg is int vmid:
+                if (ContentFrame.Content is InventoryPage inv) inv.ShowGuest(vmid);
+                else ContentFrame.Navigate(typeof(InventoryPage), vmid);
+                break;
+            case "host" when arg is string node:
+                if (!(ContentFrame.Content is HostPage hp && hp.Node == node)) ContentFrame.Navigate(typeof(HostPage), node);
+                break;
+            default:
+                if (!_pages.TryGetValue(key, out var type)) return;
+                if (ContentFrame.CurrentSourcePageType != type) ContentFrame.Navigate(type);
+                break;
+        }
+        _navKey = key;
+        _navArg = arg;
+        RebuildNav();
+    }
 
     private void Disconnect_Click(object sender, RoutedEventArgs e)
     {
         AppState.Current.Disconnect();
         ShowLogin();
     }
+
+    private void Activity_Click(object sender, RoutedEventArgs e) => Navigate("activity");
+    private void Search_Click(object sender, RoutedEventArgs e) => OpenPalette();
+
+    private XamlRoot Xr => Root.XamlRoot;
+    private async void NewLxc_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CreateLxcAsync(Xr);
+    private async void NewVm_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CreateVmAsync(Xr);
+    private async void NewCloudVm_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CloudImageVmAsync(Xr);
+    private async void NewClone_Click(object sender, RoutedEventArgs e) => await GuestDialogs.CloneAsync(Xr, null);
 
     private void ShowToast(string title, string message, bool isError)
     {
@@ -111,21 +138,21 @@ public sealed partial class MainWindow : Window
         _toastTimer.Start();
     }
 
-    private void UpdateActivityBadge()
+    private void UpdateActivity()
     {
         var running = AppState.Current.Tasks.Count(t => t.IsRunning && !AppState.IsConsoleTask(t.Type));
         foreach (var t in AppState.Current.Tasks) t.PropertyChanged -= TaskChanged;
         foreach (var t in AppState.Current.Tasks) t.PropertyChanged += TaskChanged;
-        ActivityBadge.Visibility = running > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ActivityBadgeText.Text = running.ToString();
+        ActivityButtonText.Text = running > 0 ? $"Activity · {running} running" : "Activity";
+        if (Sidebar.Visibility == Visibility.Visible) RebuildNav();
     }
 
     private void TaskChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(TrackedTask.IsRunning)) UpdateActivityBadge();
+        if (e.PropertyName == nameof(TrackedTask.IsRunning)) UpdateActivity();
     }
 
-    // Ctrl+E: enter selected container. Ctrl+Shift+T: host shell for the selected guest's node. F5: refresh.
+    // Ctrl+K: command palette. Ctrl+E: enter the open container. Ctrl+Shift+T: host shell. F5: refresh.
     private void AddHotkeys()
     {
         void Add(VirtualKey key, VirtualKeyModifiers mods, Action action)
@@ -134,10 +161,12 @@ public sealed partial class MainWindow : Window
             acc.Invoked += (_, a) => { a.Handled = true; action(); };
             Root.KeyboardAccelerators.Add(acc);
         }
+        Add(VirtualKey.K, VirtualKeyModifiers.Control, () => { if (AppState.Current.Client is not null) OpenPalette(); });
         Add(VirtualKey.E, VirtualKeyModifiers.Control, () => (ContentFrame.Content as InventoryPage)?.EnterSelected());
         Add(VirtualKey.T, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () =>
         {
             if (ContentFrame.Content is InventoryPage inv) inv.HostShellForSelected();
+            else if (ContentFrame.Content is HostPage hp) AppState.Current.OpenHostShell(hp.Node);
             else if (AppState.Current.Nodes.FirstOrDefault() is { } n) AppState.Current.OpenHostShell(n.Name);
         });
         Add(VirtualKey.F5, VirtualKeyModifiers.None, () => { if (AppState.Current.Client is not null) _ = AppState.Current.RefreshAsync(); });

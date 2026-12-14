@@ -20,7 +20,7 @@ public sealed class GuestRow(Guest guest, string? busy = null)
         : Guest.IsLocked ? LockVerb(Guest.Lock)
         : Guest.IsPaused ? "paused"
         : Guest.IsTemplate ? "template" : Guest.Status;
-    public Brush StatusBrush => Res(Busy is not null || (Guest.IsLocked && Guest.Lock != "suspended") ? "PdcAccentBrush"
+    public Brush StatusBrush => Res(Busy is not null || (Guest.IsLocked && Guest.Lock != "suspended") ? "PdcBusyBrush"
         : Guest.IsPaused ? "PdcLxcBrush"
         : Guest.IsRunning ? "PdcRunningBrush" : "PdcStoppedBrush");
 
@@ -48,7 +48,7 @@ public sealed class GuestRow(Guest guest, string? busy = null)
     }
 
     /// <summary>Everything the row shows; when it is unchanged the row needn't be redrawn.</summary>
-    public string Signature => $"{Name}|{Subtitle}|{Glyph}|{StatusText}|{Guest.Type}|{Guest.IsRunning}|{Busy}|{Guest.Lock}|{Guest.QmpStatus}";
+    public string Signature => $"{Name}|{Subtitle}|{Glyph}|{StatusText}|{Guest.Type}|{Guest.IsRunning}|{Busy}|{Guest.Lock}|{Guest.QmpStatus}|{Guest.Tags}|{Guest.Cpu:0.###}|{Guest.Mem / 1048576}|{Guest.MaxMem}|{Guest.Uptime / 60}";
 
     internal static Brush Res(string key) => (Brush)Application.Current.Resources[key];
 }
