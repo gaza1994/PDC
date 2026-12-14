@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Input;
 using Pdc.App.Services;
 using Pdc.App.Views;
@@ -23,11 +24,36 @@ public sealed partial class MainWindow : Window
         ["settings"] = typeof(SettingsPage),
     };
 
+    private string _passthroughKey = "";
+
+    /// <summary>Tells Windows which parts of the title bar are controls rather than drag area.</summary>
+    private void UpdateTitleBarPassthrough()
+    {
+        if (TopBar.XamlRoot is not { } root) return;
+        var scale = root.RasterizationScale;
+        var rects = new List<Windows.Graphics.RectInt32>();
+        foreach (FrameworkElement e in new FrameworkElement[] { SearchButton, TopActions })
+        {
+            if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0) continue;
+            var b = e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
+            rects.Add(new Windows.Graphics.RectInt32((int)Math.Round(b.X * scale), (int)Math.Round(b.Y * scale),
+                (int)Math.Round(b.Width * scale), (int)Math.Round(b.Height * scale)));
+        }
+        // LayoutUpdated fires often: only tell Windows when something actually moved.
+        var key = string.Join(";", rects.Select(r => $"{r.X},{r.Y},{r.Width},{r.Height}"));
+        if (key == _passthroughKey) return;
+        _passthroughKey = key;
+        InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, rects.ToArray());
+    }
+
     public MainWindow()
     {
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(DragArea);
+        // The whole top bar drags the window; the search box and buttons are cut out of it
+        // as pass-through regions so they still take clicks.
+        SetTitleBar(TopBar);
+        TopBar.LayoutUpdated += (_, _) => UpdateTitleBarPassthrough();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "pdc.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         if (AppWindow.TitleBar is { } tb)
