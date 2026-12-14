@@ -12,26 +12,28 @@ public static partial class GuestDialogs
     private const string RdpCheckScript = """
         for p in apt-get dnf zypper; do command -v $p >/dev/null 2>&1 && { echo PM=$p; break; }; done
         ls /usr/share/xsessions/*.desktop >/dev/null 2>&1 && echo DESKTOP=yes || echo DESKTOP=no
-        command -v xrdp >/dev/null 2>&1 && echo XRDP=yes || echo XRDP=no
+        command -v xrdp >/dev/null 2>&1 && find /usr/lib /usr/lib64 -path '*xrdp*' -name libxup.so 2>/dev/null | grep -q . && echo XRDP=yes || echo XRDP=no
         systemctl is-active xrdp >/dev/null 2>&1 && echo XRDPRUN=yes || echo XRDPRUN=no
         pgrep -a -x 'apt|apt-get|aptitude|dpkg|unattended-upgr|dnf|yum|rpm|zypper|pacman|apk|snap' | sed 's/^/BUSY=/' || true
         """;
 
-    // Install xrdp with whichever package manager the guest has, start it, and open the firewall if one is on.
+    // Install xrdp and its Xorg module (xorgxrdp: without it the session fails with "error loading
+    // libxup.so") with whichever package manager the guest has, (re)start it, and open the firewall if one is on.
     private const string RdpInstallScript = """
         set -e
         if command -v apt-get >/dev/null 2>&1; then
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
-          apt-get install -y -q xrdp
+          apt-get install -y -q xrdp xorgxrdp
         elif command -v dnf >/dev/null 2>&1; then
-          dnf install -y xrdp
+          dnf install -y xrdp xorgxrdp || dnf install -y xrdp
         elif command -v zypper >/dev/null 2>&1; then
-          zypper --non-interactive install xrdp
+          zypper --non-interactive install xrdp xorgxrdp || zypper --non-interactive install xrdp
         else
           echo "No supported package manager (apt, dnf or zypper) found." >&2; exit 3
         fi
-        systemctl enable --now xrdp
+        systemctl enable xrdp
+        systemctl restart xrdp
         if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow 3389/tcp; fi
         if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then firewall-cmd --permanent --add-port=3389/tcp && firewall-cmd --reload; fi
         echo XRDP-READY
