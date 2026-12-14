@@ -330,7 +330,9 @@ public sealed partial class InventoryPage : Page
         BtnSpice.Visibility = isCt ? Visibility.Collapsed : Visibility.Visible;
         BtnRdp.Visibility = isCt ? Visibility.Collapsed : Visibility.Visible;
         TextConsoleLabel.Text = isCt ? "pct console" : "Serial console";
-        foreach (var b in new[] { BtnEnter, BtnTextConsole, BtnSsh, BtnRdp, BtnSpice, BtnWeb })
+        MenuSerialSetup.Visibility = isCt ? Visibility.Collapsed : Visibility.Visible;
+        MenuSerialOpen.Text = isCt ? "Open console" : "Open serial console";
+        foreach (var b in new Control[] { BtnEnter, BtnTextConsole, BtnSsh, BtnRdp, BtnSpice, BtnWeb })
             b.IsEnabled = running;
         var task = _state.RunningTaskFor(g.VmId);
         // A node lock (backup, migrate, snapshot...) blocks power actions; the node refuses them until it ends.
@@ -431,6 +433,8 @@ public sealed partial class InventoryPage : Page
         var isCt = g.Type == GuestType.Lxc;
         BtnEnter.Visibility = isCt && !running ? Visibility.Visible : Visibility.Collapsed;
         BtnRdp.Visibility = !isCt && !(running && _selectedIsWindows) ? Visibility.Visible : Visibility.Collapsed;
+        // Windows VMs have Remote Desktop as the main button, so its set-up lives in the ⋯ menu.
+        MenuRdpSetup.Visibility = !isCt && running && _selectedIsWindows ? Visibility.Visible : Visibility.Collapsed;
         var mainIsSpice = running && !_selectedIsWindows && _selectedSpice;
         var mainIsWeb = running && !isCt && !_selectedIsWindows && !_selectedSpice;
         BtnSpice.Visibility = !isCt && !mainIsSpice ? Visibility.Visible : Visibility.Collapsed;
@@ -497,9 +501,13 @@ public sealed partial class InventoryPage : Page
 
     private void HostShell_Click(object sender, RoutedEventArgs e) => HostShellForSelected();
     private void Enter_Click(object sender, RoutedEventArgs e) => EnterSelected();
-    private async void TextConsole_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SerialConsoleAsync(XamlRoot, g); }
+    private async void TextConsole_Click(SplitButton sender, SplitButtonClickEventArgs e) { if (_selected is { } g) await GuestDialogs.SerialConsoleAsync(XamlRoot, g); }
+    private async void TextConsoleOpen_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SerialConsoleAsync(XamlRoot, g); }
+    private async void SerialSetup_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SetUpSerialConsoleAsync(XamlRoot, g); }
+    private async void RdpSetup_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.SetUpRemoteDesktopAsync(XamlRoot, g); }
+    private async void RdpOpen_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.RdpToGuestAsync(g); }
     private async void Ssh_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.SshToGuestAsync(g); }
-    private async void Rdp_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.RdpToGuestAsync(g); }
+    private async void Rdp_Click(SplitButton sender, SplitButtonClickEventArgs e) { if (_selected is { } g) await _state.RdpToGuestAsync(g); }
     private async void Spice_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await _state.OpenSpiceAsync(g); }
     private async void Run_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) await GuestDialogs.RunCommandAsync(XamlRoot, g); }
     private void Web_Click(object sender, RoutedEventArgs e) { if (_selected is { } g) _state.OpenWebConsole(g); }

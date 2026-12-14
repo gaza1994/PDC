@@ -35,6 +35,14 @@
             <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#3A3A3A" />
             <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#F2F2F2" />
             <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#D0D0D0" />
+            <SolidColorBrush x:Key="SplitButtonBackground" Color="#303030" />
+            <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Color="#383838" />
+            <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Color="#2C2C2C" />
+            <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="#3A3A3A" />
+            <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="#4A4A4A" />
+            <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="#3A3A3A" />
+            <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="#F2F2F2" />
+            <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="#D0D0D0" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -139,6 +147,11 @@
         <Setter Property="Padding" Value="12,6" />
         <Setter Property="Background" Value="#303030" />
         <Setter Property="BorderBrush" Value="{StaticResource PdcBorderBrush}" />
+    </Style>
+    <!-- A button with a ▾ menu of related actions (e.g. Remote Desktop / Set up Remote Desktop) -->
+    <Style x:Key="PdcSplitButton" TargetType="SplitButton" BasedOn="{StaticResource DefaultSplitButtonStyle}">
+        <Setter Property="CornerRadius" Value="{StaticResource PdcControlRadius}" />
+        <Setter Property="Padding" Value="12,6" />
     </Style>
     <!-- Filter chip: selection is shown by setting Background to PdcAccentSubtleBrush in code -->
     <Style x:Key="PdcChip" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">

@@ -45,6 +45,71 @@ public static partial class GuestDialogs
         await SetUpSerialAsync(root, g, cfg, waiting);
     }
 
+    /// <summary>
+    /// The ▾ menu's "Set up serial console…": the full set-up when the VM has no working port, or,
+    /// when it already has one, just turning on the login inside the guest (no restart).
+    /// </summary>
+    public static async Task SetUpSerialConsoleAsync(XamlRoot root, Guest g)
+    {
+        if (g.Type != GuestType.Qemu || State.Client is not { } client) return;
+        const string title = "Serial console set-up";
+        Dictionary<string, string> cfg;
+        IReadOnlyList<PendingChange> pending;
+        try
+        {
+            cfg = await client.GetConfigAsync(g);
+            pending = await client.GetPendingAsync(g);
+        }
+        catch (PveApiException ex) { State.Error(title, ex.Message); return; }
+
+        var serial = pending.FirstOrDefault(p => p.Key == "serial0");
+        var live = cfg.ContainsKey("serial0") && (serial is null || serial.Current is not null);
+        var windows = cfg.TryGetValue("ostype", out var os) && os.StartsWith("win", StringComparison.OrdinalIgnoreCase);
+        var waiting = serial is { IsDelete: false };
+        var name = g.DisplayName;
+
+        if (!live)
+        {
+            if (windows) await WindowsSerialAsync(root, g, cfg, waiting);
+            else await SetUpSerialAsync(root, g, cfg, waiting);
+            return;
+        }
+        if (windows)
+        {
+            await Dialogs.Create(root, "Serial console", Para(
+                $"{name} already has a serial port. Windows only uses it for its Emergency Management Services console: " +
+                "turn that on inside Windows with \"bcdedit /ems on\" and \"bcdedit /emssettings EMSPORT:1 EMSBAUDRATE:115200\", then restart it."),
+                "OK", null).ShowAsync();
+            return;
+        }
+        if (!g.IsRunning || g.IsPaused)
+        {
+            State.Error(title, $"{name} already has a serial port. Start it, then run set-up again to turn on the login on it.");
+            return;
+        }
+
+        var dlg = Dialogs.Create(root, "Set up serial console", Para(
+            $"{name} already has a working serial port. Set up will turn on a text login on it ({GettyUnit}) through the guest agent, " +
+            $"so it's there now and after every boot, then open the console. {name} won't restart."),
+            "Set up and open", "Cancel");
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            var r = await client.AgentExecAsync(g, ["sh", "-c", $"systemctl enable --now {GettyUnit}"], TimeSpan.FromSeconds(30));
+            if (!r.Exited || r.ExitCode != 0)
+            {
+                State.Error(title, $"Couldn't turn on the login: {Tail(r.Error.Length > 0 ? r.Error : r.Output)}");
+                return;
+            }
+        }
+        catch (PveApiException ex)
+        {
+            State.Error(title, $"The guest agent in {name} didn't answer ({ex.Message}). Run \"systemctl enable --now {GettyUnit}\" in the guest yourself.");
+            return;
+        }
+        await State.OpenTextConsoleAsync(g);
+    }
+
     // ---------------------------------------------------------------- Linux: full set-up
 
     private static async Task SetUpSerialAsync(XamlRoot root, Guest g, Dictionary<string, string> cfg, bool waiting)
