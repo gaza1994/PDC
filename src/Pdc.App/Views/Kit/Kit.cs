@@ -97,13 +97,13 @@ public static class Ui
 public sealed class Tabs
 {
     private readonly StackPanel _root = new() { Spacing = 14 };
-    private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly WrapPanel _chips = new() { Spacing = 6 };
     private readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly List<(string Key, Button Chip, Func<FrameworkElement> Make)> _tabs = [];
 
     public Tabs()
     {
-        _root.Children.Add(new ScrollViewer { Content = _chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Auto });
+        _root.Children.Add(_chips);
         _root.Children.Add(_host);
     }
 
@@ -126,5 +126,40 @@ public sealed class Tabs
         foreach (var t in _tabs) Ui.Highlight(t.Chip, t.Key == key);
         try { _host.Content = tab.Make(); }
         catch (Exception ex) { _host.Content = Ui.Label(ex.Message); }
+    }
+}
+
+/// <summary>Lays children out left to right and wraps onto new rows when they don't fit.</summary>
+public sealed class WrapPanel : Panel
+{
+    public double Spacing { get; set; } = 6;
+
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
+    {
+        double x = 0, y = 0, row = 0, width = 0;
+        foreach (var c in Children)
+        {
+            c.Measure(new Windows.Foundation.Size(available.Width, double.PositiveInfinity));
+            var d = c.DesiredSize;
+            if (x > 0 && x + d.Width > available.Width) { y += row + Spacing; x = 0; row = 0; }
+            x += d.Width + Spacing;
+            row = Math.Max(row, d.Height);
+            width = Math.Max(width, x - Spacing);
+        }
+        return new Windows.Foundation.Size(double.IsInfinity(available.Width) ? width : Math.Min(width, available.Width), y + row);
+    }
+
+    protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size final)
+    {
+        double x = 0, y = 0, row = 0;
+        foreach (var c in Children)
+        {
+            var d = c.DesiredSize;
+            if (x > 0 && x + d.Width > final.Width) { y += row + Spacing; x = 0; row = 0; }
+            c.Arrange(new Windows.Foundation.Rect(x, y, d.Width, d.Height));
+            x += d.Width + Spacing;
+            row = Math.Max(row, d.Height);
+        }
+        return final;
     }
 }
