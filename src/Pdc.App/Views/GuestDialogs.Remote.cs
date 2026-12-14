@@ -12,6 +12,7 @@ public static partial class GuestDialogs
     private const string RdpCheckScript = """
         for p in apt-get dnf zypper; do command -v $p >/dev/null 2>&1 && { echo PM=$p; break; }; done
         ls /usr/share/xsessions/*.desktop >/dev/null 2>&1 && echo DESKTOP=yes || echo DESKTOP=no
+        command -v dnf >/dev/null 2>&1 && [ ! -e /etc/fedora-release ] && ! rpm -q epel-release >/dev/null 2>&1 && echo EPEL=needed
         command -v xrdp >/dev/null 2>&1 && find /usr/lib /usr/lib64 -path '*xrdp*' -name libxup.so 2>/dev/null | grep -q . && echo XRDP=yes || echo XRDP=no
         systemctl is-active xrdp >/dev/null 2>&1 && echo XRDPRUN=yes || echo XRDPRUN=no
         pgrep -a -x 'apt|apt-get|aptitude|dpkg|unattended-upgr|dnf|yum|rpm|zypper|pacman|apk|snap' | sed 's/^/BUSY=/' || true
@@ -26,6 +27,10 @@ public static partial class GuestDialogs
           apt-get update -q
           apt-get install -y -q xrdp xorgxrdp
         elif command -v dnf >/dev/null 2>&1; then
+          # Rocky, Alma, RHEL and friends: xrdp lives in EPEL, which is off by default. Fedora has it built in.
+          if [ ! -e /etc/fedora-release ] && ! rpm -q epel-release >/dev/null 2>&1; then
+            dnf install -y epel-release || dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$(rpm -E %rhel).noarch.rpm"
+          fi
           dnf install -y xrdp xorgxrdp || dnf install -y xrdp
         elif command -v zypper >/dev/null 2>&1; then
           zypper --non-interactive install xrdp xorgxrdp || zypper --non-interactive install xrdp
@@ -96,6 +101,8 @@ public static partial class GuestDialogs
         panel.Children.Add(Para(installed
             ? $"xrdp, the Remote Desktop server for Linux, is already installed in {name}. Set up will make sure it's running and starts at boot, then connect."
             : $"Set up will install xrdp, the Remote Desktop server for Linux, in {name} using {(pm ?? "its package manager").Replace("apt-get", "apt")}, start it, allow it through the firewall if one is on, then connect."));
+        if (Fact("EPEL") == "needed" && !installed)
+            panel.Children.Add(Para($"xrdp comes from EPEL (Extra Packages for Enterprise Linux), which isn't turned on in {name} yet, so set-up will add the EPEL repository first."));
         panel.Children.Add(Para($"{name} won't restart. Downloading and installing can take a few minutes. You'll log in with your account inside {name}."));
         panel.Children.Add(Para("If you're logged in to the desktop in the web console as the same user, log out there first: Remote Desktop starts its own session, and the same user in two places can show a black screen."));
 
