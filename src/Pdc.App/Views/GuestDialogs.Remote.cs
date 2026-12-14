@@ -65,34 +65,44 @@ public static partial class GuestDialogs
             return;
         }
 
-        var windows = false;
-        try { windows = (await client.GetConfigAsync(g)).TryGetValue("ostype", out var os) && os.StartsWith("win", StringComparison.OrdinalIgnoreCase); }
-        catch (PveApiException) { }
-
-        if (windows) await SetUpWindowsRdpAsync(root, g, client);
-        else await SetUpLinuxRdpAsync(root, g, client);
-    }
-
-    private static async Task SetUpLinuxRdpAsync(XamlRoot root, Guest g, PveClient client)
-    {
-        var name = g.DisplayName;
-        const string title = "Remote Desktop set-up";
-
-        Dictionary<string, List<string>> facts;
-        string checkError;
+        // Ask the guest what it has before saying what set-up will do. Through the agent this
+        // can take several seconds, so it runs behind a "Checking…" box.
+        bool windows;
+        AgentExecResult check;
         try
         {
-            var r = await client.AgentExecAsync(g, ["sh", "-c", RdpCheckScript], TimeSpan.FromSeconds(20));
-            checkError = !r.Exited ? "it didn't finish within 20 seconds" : r.Error.Length > 0 ? r.Error : $"exit code {r.ExitCode}, no output";
-            facts = r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
-                .GroupBy(p => p[0]).ToDictionary(x => x.Key, x => x.Select(p => p[1]).ToList());
+            (var ok, var res) = await Dialogs.WhileCheckingAsync(root, "Set up Remote Desktop", $"Checking {name}…", async ct =>
+            {
+                var win = false;
+                try { win = (await client.GetConfigAsync(g, ct)).TryGetValue("ostype", out var os) && os.StartsWith("win", StringComparison.OrdinalIgnoreCase); }
+                catch (PveApiException) { }
+                var r = win
+                    ? await client.AgentExecAsync(g, ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_OperatingSystem).Caption"], TimeSpan.FromSeconds(30), ct)
+                    : await client.AgentExecAsync(g, ["sh", "-c", RdpCheckScript], TimeSpan.FromSeconds(20), ct);
+                return (win, r);
+            });
+            if (!ok) return;
+            (windows, check) = res;
         }
         catch (PveApiException ex)
         {
             State.Error(title, $"The guest agent in {name} didn't answer ({ex.Message}). Set-up needs it installed and running.");
             return;
         }
+
+        if (windows) await SetUpWindowsRdpAsync(root, g, client, check);
+        else await SetUpLinuxRdpAsync(root, g, client, check);
+    }
+
+    private static async Task SetUpLinuxRdpAsync(XamlRoot root, Guest g, PveClient client, AgentExecResult check)
+    {
+        var name = g.DisplayName;
+        const string title = "Remote Desktop set-up";
+
+        var checkError = !check.Exited ? "it didn't finish within 20 seconds" : check.Error.Length > 0 ? check.Error : $"exit code {check.ExitCode}, no output";
+        var facts = check.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
+            .GroupBy(p => p[0]).ToDictionary(x => x.Key, x => x.Select(p => p[1]).ToList());
         string? Fact(string k) => facts.TryGetValue(k, out var v) ? v.FirstOrDefault() : null;
         if (Fact("DESKTOP") is null)
         {
@@ -153,22 +163,11 @@ public static partial class GuestDialogs
         await State.RdpToGuestAsync(g);
     }
 
-    private static async Task SetUpWindowsRdpAsync(XamlRoot root, Guest g, PveClient client)
+    private static async Task SetUpWindowsRdpAsync(XamlRoot root, Guest g, PveClient client, AgentExecResult check)
     {
         var name = g.DisplayName;
         const string title = "Remote Desktop set-up";
-
-        string? edition = null;
-        try
-        {
-            var r = await client.AgentExecAsync(g, ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_OperatingSystem).Caption"], TimeSpan.FromSeconds(30));
-            edition = r.Output.Trim();
-        }
-        catch (PveApiException ex)
-        {
-            State.Error(title, $"The guest agent in {name} didn't answer ({ex.Message}). Set-up needs it installed and running.");
-            return;
-        }
+        var edition = check.Output.Trim();
 
         var panel = new StackPanel { Spacing = 12, MaxWidth = 560 };
         panel.Children.Add(Para($"Set up will turn on Remote Desktop in {name} and its Windows Firewall rules, then connect. {name} won't restart."));

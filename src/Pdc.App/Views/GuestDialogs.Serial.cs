@@ -95,7 +95,9 @@ public static partial class GuestDialogs
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            var r = await client.AgentExecAsync(g, ["sh", "-c", $"systemctl enable --now {GettyUnit}"], TimeSpan.FromSeconds(30));
+            var (ok, r) = await Dialogs.WhileCheckingAsync(root, "Set up serial console", $"Turning on the login in {name}…",
+                ct => client.AgentExecAsync(g, ["sh", "-c", $"systemctl enable --now {GettyUnit}"], TimeSpan.FromSeconds(30), ct));
+            if (!ok || r is null) return;
             if (!r.Exited || r.ExitCode != 0)
             {
                 State.Error(title, $"Couldn't turn on the login: {Tail(r.Error.Length > 0 ? r.Error : r.Output)}");
@@ -123,8 +125,10 @@ public static partial class GuestDialogs
         {
             try
             {
-                var r = await c.AgentExecAsync(g, ["sh", "-c", PackageManagerCheck], TimeSpan.FromSeconds(10));
-                if (r.Exited && r.Output.Trim().Length > 0) busy = r.Output.Trim();
+                var (ok, r) = await Dialogs.WhileCheckingAsync(root, "Set up serial console", $"Checking {name}…",
+                    ct => c.AgentExecAsync(g, ["sh", "-c", PackageManagerCheck], TimeSpan.FromSeconds(10), ct));
+                if (!ok) return;
+                if (r is { Exited: true } && r.Output.Trim().Length > 0) busy = r.Output.Trim();
             }
             catch (PveApiException) { /* no agent: can't tell */ }
         }

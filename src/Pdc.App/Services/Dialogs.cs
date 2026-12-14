@@ -16,6 +16,38 @@ public static class Dialogs
         RequestedTheme = ElementTheme.Dark,
     };
 
+    /// <summary>
+    /// Runs a slow check behind a "Checking…" box with a spinner and Cancel, so a wait of several
+    /// seconds doesn't look like PDC has frozen. Quick checks (under 300 ms) never show the box.
+    /// Returns (false, default) if the user cancelled; the check's own exceptions reach the caller.
+    /// </summary>
+    public static async Task<(bool Ok, T? Value)> WhileCheckingAsync<T>(XamlRoot root, string title, string message, Func<CancellationToken, Task<T>> work)
+    {
+        using var cts = new CancellationTokenSource();
+        var workTask = work(cts.Token);
+        if (await Task.WhenAny(workTask, Task.Delay(300)) == workTask) return (true, await workTask);
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(0, 4, 0, 4) };
+        panel.Children.Add(new ProgressRing { IsActive = true, Width = 24, Height = 24 });
+        panel.Children.Add(new TextBlock { Text = message, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 });
+        var dlg = new ContentDialog
+        {
+            XamlRoot = root, Title = title, Content = panel, CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.None, RequestedTheme = ElementTheme.Dark,
+        };
+        var showTask = dlg.ShowAsync().AsTask();
+        if (await Task.WhenAny(workTask, showTask) == showTask)
+        {
+            // Cancelled: stop the check and quietly let it wind down.
+            cts.Cancel();
+            _ = workTask.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            return (false, default);
+        }
+        dlg.Hide();
+        await showTask;
+        return (true, await workTask);
+    }
+
     public static async Task<bool> ConfirmAsync(XamlRoot root, string title, string message, string primary, bool destructive = false)
     {
         var dlg = Create(root, title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, primary);
