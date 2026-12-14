@@ -121,6 +121,8 @@ public sealed partial class HostsPage : Page
 
     private void Shell_Click(object sender, RoutedEventArgs e) => _state.OpenHostShell((string)((Button)sender).Tag);
 
+    private void Manage_Click(object sender, RoutedEventArgs e) => App.MainWindow?.OpenHost((string)((Button)sender).Tag);
+
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await _state.RefreshAsync();
 
     private void SetupKey_Click(object sender, RoutedEventArgs e) => _state.SetupSshKey((string)((Button)sender).Tag);

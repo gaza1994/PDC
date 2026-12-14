@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Pdc.App.Views.DatacenterPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource PdcBgBrush}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,20" Spacing="18">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Workspace" Style="{StaticResource PdcLabel}" FontSize="12" />
+                <TextBlock Text="Datacenter" Style="{StaticResource PdcPageTitle}" />
+                <TextBlock Text="Settings that apply to every node: storage, access, firewall, notifications and more." Style="{StaticResource PdcLabel}" />
+            </StackPanel>
+            <Border Style="{StaticResource PdcCard}" Padding="18">
+                <ContentControl x:Name="Body" HorizontalContentAlignment="Stretch" />
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

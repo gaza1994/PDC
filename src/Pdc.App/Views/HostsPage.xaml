@@ -61,6 +61,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Button Style="{StaticResource PdcPrimaryButton}" Tag="{x:Bind Name}" Click="Shell_Click" IsEnabled="{x:Bind IsOnline, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -68,10 +69,12 @@
                                         <TextBlock Text="Open shell" />
                                     </StackPanel>
                                 </Button>
-                                <Button Grid.Column="1" Style="{StaticResource PdcButton}" Content="Set up key" Tag="{x:Bind Name}" Click="SetupKey_Click" Visibility="{x:Bind SshVisibility}"
+                                <Button Grid.Column="1" Style="{StaticResource PdcButton}" Content="Manage" Tag="{x:Bind Name}" Click="Manage_Click" IsEnabled="{x:Bind IsOnline, Mode=OneWay}"
+                                        ToolTipService.ToolTip="Updates, services, logs, network, disks and more" />
+                                <Button Grid.Column="2" Style="{StaticResource PdcButton}" Content="Set up key" Tag="{x:Bind Name}" Click="SetupKey_Click" Visibility="{x:Bind SshVisibility}"
                                         ToolTipService.ToolTip="Install your SSH key on this host (asks for the host password once)" />
-                                <Button Grid.Column="2" Style="{StaticResource PdcButton}" Content="Test SSH" Tag="{x:Bind Name}" Click="Test_Click" Visibility="{x:Bind SshVisibility}" />
-                                <Button Grid.Column="3" Style="{StaticResource PdcButton}" Tag="{x:Bind Name}" Click="EditHost_Click" Visibility="{x:Bind SshVisibility}"
+                                <Button Grid.Column="3" Style="{StaticResource PdcButton}" Content="Test SSH" Tag="{x:Bind Name}" Click="Test_Click" Visibility="{x:Bind SshVisibility}" />
+                                <Button Grid.Column="4" Style="{StaticResource PdcButton}" Tag="{x:Bind Name}" Click="EditHost_Click" Visibility="{x:Bind SshVisibility}"
                                         ToolTipService.ToolTip="Set the SSH address for this node">
                                     <FontIcon Glyph="&#xE70F;" FontSize="13" />
                                 </Button>

@@ -69,6 +69,12 @@
                                 <TextBlock Text="Backups" />
                             </StackPanel>
                         </Button>
+                        <Button x:Name="NavDatacenter" Style="{StaticResource PdcNavButton}" Tag="datacenter" Click="Nav_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE912;" FontSize="15" />
+                                <TextBlock Text="Datacenter" />
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="NavActivity" Style="{StaticResource PdcNavButton}" Tag="activity" Click="Nav_Click">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon Glyph="&#xE9D9;" FontSize="15" />

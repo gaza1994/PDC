@@ -239,6 +239,18 @@ public sealed class AppState
             Launch("host shell", Launcher.HostShell(SshFor(node), node));
     }
 
+    /// <summary>Opens a root shell on the node and types a command into it (e.g. apt dist-upgrade).</summary>
+    public void RunInHostShell(string node, string command, string title)
+    {
+        if (Client?.HasRootShell == true)
+            _ = OpenApiTerminalAsync(title, $"nodes/{node}/termproxy", $"{node}: {title}", $" {command}\r");
+        else
+        {
+            OpenHostShell(node);
+            Info(title, $"Run this in the shell: {command}");
+        }
+    }
+
     public void SetupSshKey(string node) => Launch("SSH key setup", Launcher.SetupSshKey(SshFor(node), node));
 
     public async Task EnterContainerAsync(Guest ct)

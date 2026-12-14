@@ -143,6 +143,13 @@ public sealed partial class PveClient : IDisposable
         return await SendAsync(req, authenticate: true, ct);
     }
 
+    /// <summary>The whole response, for the few calls that put extra fields beside "data" (e.g. network "changes").</summary>
+    public async Task<JsonElement> GetRootAsync(string path, IDictionary<string, string?>? query = null, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, path + QueryString(query));
+        return await SendAsync(req, authenticate: true, ct, whole: true);
+    }
+
     public async Task<JsonElement> PostAsync(string path, IDictionary<string, string?>? form = null, CancellationToken ct = default)
         => await SendWithFormAsync(HttpMethod.Post, path, form, ct);
 
@@ -164,14 +171,14 @@ public sealed partial class PveClient : IDisposable
         return await SendAsync(req, authenticate: true, ct);
     }
 
-    private async Task<JsonElement> SendAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct, TimeSpan? timeout = null)
+    private async Task<JsonElement> SendAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct, TimeSpan? timeout = null, bool whole = false)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var max = timeout ?? ApiTimeout;
         if (max != Timeout.InfiniteTimeSpan) limit.CancelAfter(max);
         try
         {
-            return await SendCoreAsync(req, authenticate, limit.Token);
+            return await SendCoreAsync(req, authenticate, limit.Token, whole);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -179,7 +186,7 @@ public sealed partial class PveClient : IDisposable
         }
     }
 
-    private async Task<JsonElement> SendCoreAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct)
+    private async Task<JsonElement> SendCoreAsync(HttpRequestMessage req, bool authenticate, CancellationToken ct, bool whole = false)
     {
         if (authenticate)
         {
@@ -230,6 +237,7 @@ public sealed partial class PveClient : IDisposable
             }
             if (string.IsNullOrWhiteSpace(body)) return default;
             using var doc = JsonDocument.Parse(body);
+            if (whole) return doc.RootElement.Clone();
             return doc.RootElement.TryGetProperty("data", out var data) ? data.Clone() : default;
         }
     }

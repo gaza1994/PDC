@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
         ["hosts"] = typeof(HostsPage),
         ["images"] = typeof(ImagesPage),
         ["backups"] = typeof(BackupsPage),
+        ["datacenter"] = typeof(DatacenterPage),
         ["activity"] = typeof(ActivityPage),
         ["settings"] = typeof(SettingsPage),
     };
@@ -67,11 +68,23 @@ public sealed partial class MainWindow : Window
         _taskTimer.Start();
     }
 
+    /// <summary>Opens the management page for one node (from the Hosts page).</summary>
+    public void OpenHost(string node)
+    {
+        ContentFrame.Navigate(typeof(HostPage), node);
+        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavBackups, NavDatacenter, NavActivity, NavSettings })
+        {
+            var selected = b == NavHosts;
+            b.Background = selected ? (Brush)Application.Current.Resources["PdcAccentSubtleBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            b.Foreground = selected ? (Brush)Application.Current.Resources["PdcAccentBrush"] : (Brush)Application.Current.Resources["PdcTextBrush"];
+        }
+    }
+
     public void Navigate(string key)
     {
         if (!_pages.TryGetValue(key, out var type)) return;
         if (ContentFrame.CurrentSourcePageType != type) ContentFrame.Navigate(type);
-        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavBackups, NavActivity, NavSettings })
+        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavBackups, NavDatacenter, NavActivity, NavSettings })
         {
             var selected = (string)b.Tag == key;
             b.Background = selected ? (Brush)Application.Current.Resources["PdcAccentSubtleBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
