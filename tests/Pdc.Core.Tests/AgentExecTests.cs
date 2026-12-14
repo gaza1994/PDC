@@ -42,6 +42,21 @@ public class AgentExecTests
     }
 
     [Fact]
+    public async Task Sends_scripts_with_unix_line_endings()
+    {
+        var (c, h) = LoggedIn();
+        h.On("POST", Api + "nodes/pve1/qemu/101/agent/exec", """{"data":{"pid":7}}""");
+        h.On("GET", Api + "nodes/pve1/qemu/101/agent/exec-status", """{"data":{"exited":1,"exitcode":0}}""");
+
+        // A script from a CRLF source file: sh would choke on "done\r".
+        await c.AgentExecAsync(Vm101, ["sh", "-c", "for p in a b; do\r\n  echo $p\r\ndone"], TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        var body = h.Requests.First(x => x.Request.RequestUri!.AbsolutePath.EndsWith("agent/exec")).Body;
+        Assert.DoesNotContain("%0D", body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("do%0A", body);
+    }
+
+    [Fact]
     public async Task Stops_waiting_after_the_timeout()
     {
         var (c, h) = LoggedIn();

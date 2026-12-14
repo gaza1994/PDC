@@ -601,7 +601,9 @@ public sealed partial class PveClient : IDisposable
     {
         if (argv.Count == 0) throw new ArgumentException("Nothing to run.", nameof(argv));
         // "command" is an array: one form field per item. Sent directly so items may contain newlines.
-        var pairs = argv.Select(a => new KeyValuePair<string, string>("command", a));
+        // Line endings are made Unix-style: a script with \r\n (e.g. a C# string from a CRLF source file)
+        // fails in sh on its first line ("done\r"), and cmd and PowerShell are fine with plain \n.
+        var pairs = argv.Select(a => new KeyValuePair<string, string>("command", a.Replace("\r\n", "\n")));
         using var req = new HttpRequestMessage(HttpMethod.Post, $"{GuestPath(g)}/agent/exec") { Content = new FormUrlEncodedContent(pairs) };
         var started = await SendAsync(req, authenticate: true, ct);
         var pid = Long(started, "pid");

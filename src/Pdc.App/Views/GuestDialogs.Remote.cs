@@ -79,9 +79,11 @@ public static partial class GuestDialogs
         const string title = "Remote Desktop set-up";
 
         Dictionary<string, List<string>> facts;
+        string checkError;
         try
         {
             var r = await client.AgentExecAsync(g, ["sh", "-c", RdpCheckScript], TimeSpan.FromSeconds(20));
+            checkError = !r.Exited ? "it didn't finish within 20 seconds" : r.Error.Length > 0 ? r.Error : $"exit code {r.ExitCode}, no output";
             facts = r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
                 .GroupBy(p => p[0]).ToDictionary(x => x.Key, x => x.Select(p => p[1]).ToList());
@@ -92,6 +94,12 @@ public static partial class GuestDialogs
             return;
         }
         string? Fact(string k) => facts.TryGetValue(k, out var v) ? v.FirstOrDefault() : null;
+        if (Fact("DESKTOP") is null)
+        {
+            // The check script didn't run to the end, so its answers would be wrong guesses.
+            State.Error(title, $"Couldn't check {name} through the guest agent: {Tail(checkError)}");
+            return;
+        }
         var pm = Fact("PM");
         var hasDesktop = Fact("DESKTOP") == "yes";
         var installed = Fact("XRDP") == "yes";
