@@ -36,6 +36,9 @@ public sealed partial class InventoryPage
         if (_tab == "options") _ = BuildOptionsAsync(g);
         if (_tab == "hardware") _ = BuildHardwareAsync(g);
         if (_tab == "backups") _ = BuildGuestBackupsAsync(g);
+        TabCloudInit.Visibility = g.Type == GuestType.Qemu ? Visibility.Visible : Visibility.Collapsed;
+        if (_tab == "cloudinit" && g.Type != GuestType.Qemu) SetTab("summary");
+        if (_tab == "cloudinit") BuildCloudInit(g);
         MenuTemplate.IsEnabled = !g.IsTemplate && !g.IsRunning;
     }
 
@@ -57,6 +60,7 @@ public sealed partial class InventoryPage
         if (_tab == "options" && _selected is { } g) _ = BuildOptionsAsync(g);
         if (_tab == "hardware" && _selected is { } h) _ = BuildHardwareAsync(h);
         if (_tab == "backups" && _selected is { } bk) _ = BuildGuestBackupsAsync(bk);
+        if (_tab == "cloudinit" && _selected is { } ci) BuildCloudInit(ci);
     }
 
     private void SetTab(string tab)
@@ -66,7 +70,8 @@ public sealed partial class InventoryPage
         OptionsPanel.Visibility = tab == "options" ? Visibility.Visible : Visibility.Collapsed;
         HardwarePanel.Visibility = tab == "hardware" ? Visibility.Visible : Visibility.Collapsed;
         BackupsPanel.Visibility = tab == "backups" ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var chip in new[] { TabSummary, TabHardware, TabBackups, TabOptions }) Highlight(chip, (string)chip.Tag == tab);
+        CloudInitPanel.Visibility = tab == "cloudinit" ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var chip in new[] { TabSummary, TabHardware, TabCloudInit, TabBackups, TabOptions }) Highlight(chip, (string)chip.Tag == tab);
     }
 
     private static void Highlight(Button chip, bool on)

@@ -38,6 +38,9 @@
                             <MenuFlyoutItem Text="Virtual machine…" Click="NewVm_Click">
                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7F4;" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="VM from cloud image…" Click="NewCloudVm_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE753;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="Clone from template…" Click="NewClone_Click">
                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
@@ -162,6 +165,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Button x:Name="TabSummary" Style="{StaticResource PdcChip}" Content="Summary" Tag="summary" Click="Tab_Click" />
                             <Button x:Name="TabHardware" Style="{StaticResource PdcChip}" Content="Hardware" Tag="hardware" Click="Tab_Click" />
+                            <Button x:Name="TabCloudInit" Style="{StaticResource PdcChip}" Content="Cloud-init" Tag="cloudinit" Click="Tab_Click" />
                             <Button x:Name="TabBackups" Style="{StaticResource PdcChip}" Content="Backups" Tag="backups" Click="Tab_Click" />
                             <Button x:Name="TabOptions" Style="{StaticResource PdcChip}" Content="Options" Tag="options" Click="Tab_Click" />
                             <Border x:Name="PendingBadge" Visibility="Collapsed" Background="{StaticResource PdcAccentSubtleBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
@@ -297,6 +301,7 @@
                         </StackPanel>
                         <StackPanel x:Name="HardwarePanel" Spacing="10" Visibility="Collapsed" />
                         <StackPanel x:Name="BackupsPanel" Spacing="10" Visibility="Collapsed" />
+                        <ContentControl x:Name="CloudInitPanel" HorizontalContentAlignment="Stretch" Visibility="Collapsed" />
                         <StackPanel x:Name="OptionsPanel" Spacing="12" Visibility="Collapsed" />
                     </StackPanel>
                 </Grid>
