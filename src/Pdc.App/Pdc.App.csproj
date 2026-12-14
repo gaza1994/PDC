@@ -14,7 +14,7 @@
     <SelfContained>true</SelfContained>
     <ApplicationIcon>Assets\pdc.ico</ApplicationIcon>
     <!-- The version installed and updated by Velopack (build/release.ps1 packs this one). -->
-    <Version>0.2.3</Version>
+    <Version>0.2.4</Version>
     <!-- Program.cs runs Velopack's install/update hooks before WinUI starts. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
