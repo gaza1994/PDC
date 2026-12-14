@@ -162,6 +162,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Button x:Name="TabSummary" Style="{StaticResource PdcChip}" Content="Summary" Tag="summary" Click="Tab_Click" />
                             <Button x:Name="TabHardware" Style="{StaticResource PdcChip}" Content="Hardware" Tag="hardware" Click="Tab_Click" />
+                            <Button x:Name="TabBackups" Style="{StaticResource PdcChip}" Content="Backups" Tag="backups" Click="Tab_Click" />
                             <Button x:Name="TabOptions" Style="{StaticResource PdcChip}" Content="Options" Tag="options" Click="Tab_Click" />
                             <Border x:Name="PendingBadge" Visibility="Collapsed" Background="{StaticResource PdcAccentSubtleBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
                                 <TextBlock x:Name="PendingText" FontSize="11" Foreground="{StaticResource PdcAccentBrush}" />
@@ -267,6 +268,9 @@
                                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE71A;" /></MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
                                             <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem Text="Back up now…" Click="BackupNow_Click">
+                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74E;" /></MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
                                             <MenuFlyoutItem Text="Snapshots…" Click="Snapshots_Click">
                                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE81C;" /></MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
@@ -292,6 +296,7 @@
                             </StackPanel>
                         </StackPanel>
                         <StackPanel x:Name="HardwarePanel" Spacing="10" Visibility="Collapsed" />
+                        <StackPanel x:Name="BackupsPanel" Spacing="10" Visibility="Collapsed" />
                         <StackPanel x:Name="OptionsPanel" Spacing="12" Visibility="Collapsed" />
                     </StackPanel>
                 </Grid>

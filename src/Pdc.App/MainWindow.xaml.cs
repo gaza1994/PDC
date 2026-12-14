@@ -17,6 +17,7 @@ public sealed partial class MainWindow : Window
         ["inventory"] = typeof(InventoryPage),
         ["hosts"] = typeof(HostsPage),
         ["images"] = typeof(ImagesPage),
+        ["backups"] = typeof(BackupsPage),
         ["activity"] = typeof(ActivityPage),
         ["settings"] = typeof(SettingsPage),
     };
@@ -70,7 +71,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_pages.TryGetValue(key, out var type)) return;
         if (ContentFrame.CurrentSourcePageType != type) ContentFrame.Navigate(type);
-        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavActivity, NavSettings })
+        foreach (var b in new[] { NavInventory, NavHosts, NavImages, NavBackups, NavActivity, NavSettings })
         {
             var selected = (string)b.Tag == key;
             b.Background = selected ? (Brush)Application.Current.Resources["PdcAccentSubtleBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);

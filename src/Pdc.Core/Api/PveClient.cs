@@ -10,7 +10,7 @@ namespace Pdc.Core.Api;
 /// Thin client for the PVE REST API (https://host:8006/api2/json).
 /// Supports ticket auth (password + optional TOTP, auto-renewed) and API tokens.
 /// </summary>
-public sealed class PveClient : IDisposable
+public sealed partial class PveClient : IDisposable
 {
     private static readonly TimeSpan TicketRenewAfter = TimeSpan.FromMinutes(90);
 

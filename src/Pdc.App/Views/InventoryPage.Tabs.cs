@@ -35,6 +35,7 @@ public sealed partial class InventoryPage
         TabHardware.Content = g.Type == GuestType.Qemu ? "Hardware" : "Resources";
         if (_tab == "options") _ = BuildOptionsAsync(g);
         if (_tab == "hardware") _ = BuildHardwareAsync(g);
+        if (_tab == "backups") _ = BuildGuestBackupsAsync(g);
         MenuTemplate.IsEnabled = !g.IsTemplate && !g.IsRunning;
     }
 
@@ -55,6 +56,7 @@ public sealed partial class InventoryPage
         SetTab((string)((Button)sender).Tag);
         if (_tab == "options" && _selected is { } g) _ = BuildOptionsAsync(g);
         if (_tab == "hardware" && _selected is { } h) _ = BuildHardwareAsync(h);
+        if (_tab == "backups" && _selected is { } bk) _ = BuildGuestBackupsAsync(bk);
     }
 
     private void SetTab(string tab)
@@ -63,7 +65,8 @@ public sealed partial class InventoryPage
         SummaryPanel.Visibility = tab == "summary" ? Visibility.Visible : Visibility.Collapsed;
         OptionsPanel.Visibility = tab == "options" ? Visibility.Visible : Visibility.Collapsed;
         HardwarePanel.Visibility = tab == "hardware" ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var chip in new[] { TabSummary, TabHardware, TabOptions }) Highlight(chip, (string)chip.Tag == tab);
+        BackupsPanel.Visibility = tab == "backups" ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var chip in new[] { TabSummary, TabHardware, TabBackups, TabOptions }) Highlight(chip, (string)chip.Tag == tab);
     }
 
     private static void Highlight(Button chip, bool on)
