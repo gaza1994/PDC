@@ -33,7 +33,7 @@ public class CloudInitTests
     [Fact]
     public void Vm_form_imports_the_disk_and_adds_a_drive()
     {
-        var f = CloudInit.VmFromImage(120, "web", "local:import/debian.qcow2", "local-lvm", 2, 2048, "vmbr0", "gareth", "ssh-ed25519 A b", "ip=dhcp");
+        var f = CloudInit.VmFromImage(120, "web", "local:import/debian.qcow2", "local-lvm", 2, 2048, "vmbr0", "admin", "ssh-ed25519 A b", "ip=dhcp");
         Assert.Equal("local-lvm:0,import-from=local:import/debian.qcow2,discard=on,ssd=1,iothread=1", f["scsi0"]);
         Assert.Equal("local-lvm:cloudinit", f["ide2"]);
         Assert.Equal("ssh-ed25519%20A%20b", f["sshkeys"]);

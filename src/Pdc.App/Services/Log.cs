@@ -11,7 +11,7 @@ public static class Log
     {
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PDC", "logs");
+            var dir = Pdc.Core.Storage.PdcPaths.LogsDir;
             Directory.CreateDirectory(dir);
             var f = Path.Combine(dir, "pdc.log");
             if (System.IO.File.Exists(f) && new FileInfo(f).Length > 256 * 1024) System.IO.File.Move(f, f + ".1", overwrite: true);

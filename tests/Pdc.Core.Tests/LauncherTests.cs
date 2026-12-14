@@ -22,9 +22,9 @@ public class LauncherTests
     [Fact]
     public void Enter_container_as_non_root_adds_sudo_and_port()
     {
-        var cmd = new ConsoleLauncher(WithWt).EnterContainer(new SshTarget("gareth", "pve1.lan", 2222), Ct);
+        var cmd = new ConsoleLauncher(WithWt).EnterContainer(new SshTarget("admin", "pve1.lan", 2222), Ct);
 
-        Assert.Equal(["ssh.exe", "-t", "-p", "2222", "gareth@pve1.lan", "sudo", "pct", "enter", "101"], cmd.Arguments.Skip(5));
+        Assert.Equal(["ssh.exe", "-t", "-p", "2222", "admin@pve1.lan", "sudo", "pct", "enter", "101"], cmd.Arguments.Skip(5));
     }
 
     [Fact]

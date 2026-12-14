@@ -13,7 +13,7 @@ namespace Pdc.App.Services;
 /// </summary>
 public static class Crash
 {
-    private static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PDC", "logs");
+    private static readonly string Dir = Pdc.Core.Storage.PdcPaths.LogsDir;
     private static string LastCrashFile => Path.Combine(Dir, "last-crash.txt");
     private static bool _showing;
 

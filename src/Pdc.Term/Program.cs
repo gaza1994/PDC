@@ -178,7 +178,7 @@ internal static class Log
 
     private static string Init()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PDC", "logs");
+        var dir = Pdc.Core.Storage.PdcPaths.LogsDir;
         try
         {
             Directory.CreateDirectory(dir);

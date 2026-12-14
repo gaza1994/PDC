@@ -27,8 +27,7 @@ public sealed class ProfileStore(string? directory = null)
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public string Directory { get; } = directory ??
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PDC");
+    public string Directory { get; } = directory ?? PdcPaths.DataDir;
 
     public string FilePath => Path.Combine(Directory, "settings.json");
 

@@ -5,3 +5,7 @@ obj/
 *.suo
 artifacts/
 releases/
+
+# demo server certificate (made on first run)
+tools/demo-server/*.pem
+TestResults/

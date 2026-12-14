@@ -1,33 +1,50 @@
 # PDC: PVE Desktop Client
 
-A Windows desktop control panel for PVE hosts. It creates and manages VMs and LXC containers, and opens shells and desktops in native Windows tools rather than drawing its own consoles.
+A Windows desktop control panel for Proxmox VE hosts. Create and manage VMs and LXC containers, and jump straight into host shells, container shells and VM desktops, which open in native Windows tools (Windows Terminal, Remote Desktop, SPICE) rather than consoles drawn inside the app.
 
-Not affiliated with Proxmox Server Solutions GmbH.
+> **Unofficial.** PDC is an independent project and is not affiliated with or endorsed by Proxmox Server Solutions GmbH. Proxmox is a trademark of Proxmox Server Solutions GmbH.
 
-## What it does
+![Home](docs/screenshots/home.png)
 
-- **Inventory:** VMs, containers and templates across the cluster, with search, filters, live CPU, memory and disk figures, and power controls.
-- **Consoles (native):**
-  - Host shell: a Windows Terminal tab running `ssh user@node`.
-  - **pct enter** (Ctrl+E): `ssh -t user@node [sudo] pct enter <ctid>`, giving a root shell inside the container.
-  - `pct console` and VM serial console (`qm terminal`).
-  - SSH or Remote Desktop to a guest's own IP, which comes from the QEMU guest agent or the LXC interfaces.
-  - SPICE in `remote-viewer`, with the PVE web console in your browser as a fallback.
-- **Create:** container and VM wizards (with Linux and Windows presets) and clone from a template.
-- **Manage:** snapshots, editing CPU and memory, growing disks, and delete (with typed confirmation). The Activity page tracks tasks and shows their logs.
-- **Security:**
-  - Secrets live in Windows Credential Manager.
-  - Self-signed PVE certificates are trusted on first use and pinned by SHA-256 fingerprint.
-  - TOTP and API tokens are supported.
+## Highlights
 
-## Requirements
+- **Shells in Windows Terminal, with no SSH set-up.** Host shell, `pct enter` (Ctrl+E) and serial consoles go through the PVE API's terminal proxy, the same one the web UI uses, and open as native Windows Terminal tabs. SSH is still there for logins that aren't `root@pam`.
+- **Desktops in native tools.** Remote Desktop to Windows and Linux VMs, SPICE in `remote-viewer`, or the web console in your browser. PDC picks whichever will actually work.
+- **One-click set-up inside guests** through the QEMU guest agent: turn on Remote Desktop (installs xrdp on apt, dnf with EPEL, or zypper distros, or enables it on Windows), set up a serial console, run commands, and send files by dragging them onto a VM.
+- **Create and manage:** container and VM wizards (Linux and Windows presets, cloud images with cloud-init), clone from templates, snapshots, a hardware editor, options, tags and notes.
+- **Backups:** back up now, browse, restore, protect and prune, plus scheduled backup jobs.
+- **Hosts:** live CPU, memory, network and load graphs, updates, services, logs, network, disks, certificates and power.
+- **Datacenter:** storage, ISO images and container templates (download from a URL, upload, or the template catalogue), pools, firewall, users and API tokens, notifications and more.
+- **Command palette** (Ctrl+K) to jump to any guest or action.
+- **Installer and self-updating** (Velopack), and a crash screen instead of a silent exit.
 
-- Windows 10 19041+ or Windows 11, and the .NET 10 SDK to build.
-- OpenSSH client (built into Windows). Windows Terminal is recommended.
-- Optional: `winget install RedHat.VirtViewer` for SPICE.
-- For one-click shells, your SSH public key should be in `~/.ssh/authorized_keys` on each node. Each node card on the Hosts page has a **Test SSH** button.
+| | |
+|---|---|
+| ![Guests](docs/screenshots/guests.png) | ![Guest page](docs/screenshots/guest.png) |
+| ![Host page](docs/screenshots/host.png) | ![Command palette](docs/screenshots/palette.png) |
 
-## Build and run
+## Install
+
+Download `PVEDesktopClient-win-Setup.exe` from the [latest release](https://github.com/gaza1994/PDC/releases/latest) and run it. It installs for the current user only and keeps itself up to date.
+
+The installer isn't code-signed yet, so Windows SmartScreen may warn you: choose **More info → Run anyway**.
+
+### Requirements
+
+- Windows 10 (19041) or later, or Windows 11, x64.
+- A Proxmox VE host (built and tested against PVE 9).
+- **Recommended:** Windows Terminal.
+- **Optional:** `winget install RedHat.VirtViewer` for SPICE consoles, and the QEMU guest agent in your VMs for IP addresses, Run command, file transfer and one-click set-up.
+
+### Signing in
+
+Use the same user name and password as the PVE web UI (realm `pam` or `pve`), with a TOTP code if your account has one, or an API token. Host shells and `pct enter` need `root@pam`.
+
+The host's self-signed certificate is trusted on first use and then pinned by its SHA-256 fingerprint. Passwords and tokens are kept in Windows Credential Manager, never in PDC's settings file.
+
+## Build from source
+
+Needs the .NET 10 SDK.
 
 ```powershell
 dotnet test --project tests/Pdc.Core.Tests
@@ -35,12 +52,33 @@ dotnet build src/Pdc.App
 .\src\Pdc.App\bin\Debug\net10.0-windows10.0.19041.0\win-x64\PDC.exe
 ```
 
+To build the installer and update packages into `releases\`, bump `<Version>` in `src/Pdc.App/Pdc.App.csproj`, then run:
+
+```powershell
+.\build\release.ps1 -UpdateSource https://github.com/gaza1994/PDC
+```
+
+### Try it without a PVE host
+
+`tools/demo-server` is a fake PVE API with made-up data. It's what the screenshots were taken against.
+
+```powershell
+python tools/demo-server/demo_server.py
+```
+
+Then start PDC with a separate settings folder, so the demo never touches your real connections, and add a connection to `127.0.0.1` port `8006`. Any user name and password works.
+
+```powershell
+$env:PDC_DATA_DIR = "$env:TEMP\pdc-demo"; .\src\Pdc.App\bin\Debug\net10.0-windows10.0.19041.0\win-x64\PDC.exe
+```
+
 ## Layout
 
-- `src/Pdc.Core`: the PVE REST client, models, native console launchers and storage. It has no UI code.
-- `src/Pdc.App`: the WinUI 3 app (Windows App SDK 2.7, unpackaged and self-contained).
-- `tests/Pdc.Core.Tests`: xUnit v3 tests for the API client, launchers and create specs.
+- `src/Pdc.Core`: the PVE REST client, models, console launchers and settings storage. No UI code.
+- `src/Pdc.App`: the WinUI 3 app (Windows App SDK, unpackaged and self-contained).
+- `src/Pdc.Term`: `pdc-term.exe`, which bridges a PVE terminal session to Windows Terminal.
+- `tests/Pdc.Core.Tests`: xUnit tests for the API client, launchers and helpers.
+- `tools/demo-server`: the fake PVE API for screenshots and trying PDC out.
+- `docs/ROADMAP.md`: how PDC covers the PVE API, phase by phase.
 
-## Known quirk
-
-The Windows App SDK 2.7 XAML compiler crashes with an unhelpful internal error (WMC9999) when the Inventory list uses an `x:Bind` DataTemplate. Those rows are built in code instead (`InventoryPage.BuildRow`).
+Settings and logs live in `%LOCALAPPDATA%\PDC`, or in the folder named by `PDC_DATA_DIR`.

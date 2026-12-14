@@ -1,6 +1,6 @@
 # PDC roadmap: the rest of the PVE API
 
-Goal: cover what the PVE API offers, so the web UI is rarely needed. Gareth runs a **single node**, so cluster-only features (migration, HA, replication, Ceph, cluster join) come last.
+Goal: cover what the PVE API offers, so the web UI is rarely needed. It was built against a **single node**, so cluster-only features (migration, HA, replication, Ceph, cluster join) come last.
 
 **Already in PDC:**
 - Sign-in: password with TOTP, or API token. Saved connections and pinned certificates.
@@ -159,7 +159,7 @@ Goal: cover what the PVE API offers, so the web UI is rarely needed. Gareth runs
 | Resource mappings (named PCI and USB devices) | `cluster/mapping/pci`, `cluster/mapping/usb` |
 | SDN: zones, VNets, subnets, apply (useful even on one node for isolated networks) | `cluster/sdn/zones`, `…/vnets`, `…/subnets`, `PUT cluster/sdn` |
 
-## Phase 11: Cluster features (last; Gareth runs a single node)
+## Phase 11: Cluster features (last; built against a single node)
 | Feature | API |
 |---|---|
 | Create a cluster, show join info, join | `cluster/config`, `cluster/config/join` |
