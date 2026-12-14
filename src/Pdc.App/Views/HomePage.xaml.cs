@@ -30,7 +30,6 @@ public sealed partial class HomePage : Page
     private string? _loadNode;
     private DateTime _updated = DateTime.Now;
 
-    private readonly MiniChart _chart = new() { Title = "CPU and memory" };
 
     public HomePage()
     {
@@ -98,24 +97,34 @@ public sealed partial class HomePage : Page
     {
         if (_state.Client is null) return;
         Body.Children.Clear();
-        Body.Children.Add(Header());
-        _quick ??= QuickActions();
-        Body.Children.Add(_quick);
-        Body.Children.Add(Tiles());
+        Body.Children.Add(Safe("header", Header));
+        Body.Children.Add(Safe("quick actions", () => _quick ??= QuickActions()));
+        Body.Children.Add(Safe("tiles", Tiles));
 
         var cols = new Grid { ColumnSpacing = 16 };
         cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var left = new StackPanel { Spacing = 16 };
-        left.Children.Add(Attention());
-        left.Children.Add(LoadCard());
+        left.Children.Add(Safe("attention", Attention));
+        left.Children.Add(Safe("load", LoadCard));
         var right = new StackPanel { Spacing = 16 };
-        right.Children.Add(Busiest());
-        right.Children.Add(Activity());
+        right.Children.Add(Safe("busiest", Busiest));
+        right.Children.Add(Safe("activity", Activity));
         Grid.SetColumn(right, 1);
         cols.Children.Add(left);
         cols.Children.Add(right);
         Body.Children.Add(cols);
+    }
+
+    /// <summary>Builds one section; if it fails, that section says so and the rest still draw.</summary>
+    private static FrameworkElement Safe(string name, Func<FrameworkElement> build)
+    {
+        try { return build(); }
+        catch (Exception ex)
+        {
+            Log.Write($"Home: {name} failed: {ex}");
+            return new TextBlock { Text = $"Couldn't show {name}: {ex.Message}", Foreground = Res("PdcDangerBrush"), TextWrapping = TextWrapping.Wrap };
+        }
     }
 
     private PageBanner? _banner;
@@ -367,9 +376,10 @@ public sealed partial class HomePage : Page
         {
             var cpu = pts.Select(p => p.Cpu * 100).ToList();
             var mem = pts.Select(p => Fmt.Percent(p.Mem, p.MaxMem)).ToList();
-            _chart.Set($"CPU peak {cpu.Max():0}% · memory {mem.Last():0}%", 100, [(cpu, "PdcAccentBrush"), (mem, "PdcBusyBrush")]);
-            if (_chart.Parent is Panel old) old.Children.Remove(_chart);
-            body.Children.Add(_chart);
+            // A fresh chart each redraw: an element can't be added while it still belongs to the last copy of this card.
+            var chart = new MiniChart { Title = "CPU and memory" };
+            chart.Set($"CPU peak {cpu.Max():0}% · memory {mem.Last():0}%", 100, [(cpu, "PdcAccentBrush"), (mem, "PdcBusyBrush")]);
+            body.Children.Add(chart);
             var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
             legend.Children.Add(Legend("CPU", "PdcAccentBrush"));
             legend.Children.Add(Legend("Memory", "PdcBusyBrush"));

@@ -135,7 +135,7 @@ public sealed class AppState
             }
             if (changed) TasksChanged?.Invoke(this, EventArgs.Empty);
         }
-        catch { /* history is a nicety; needs Sys.Audit */ }
+        catch (Exception ex) { Log.Write($"Task history sync failed: {ex}"); /* history is a nicety; needs Sys.Audit */ }
         finally { _syncing = false; }
     }
 
