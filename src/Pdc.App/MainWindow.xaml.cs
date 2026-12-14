@@ -76,7 +76,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Opens the page for one node.</summary>
-    public void OpenHost(string node) => Navigate("host", node);
+    public void OpenHost(string node, string? tab = null) => Navigate("host", node, tab);
 
     /// <summary>Opens the page for one guest.</summary>
     public void OpenGuest(int vmid) => Navigate("guest", vmid);
@@ -84,9 +84,9 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), images, backups,
     /// activity, datacenter or settings. The sidebar follows: Guests opens out on a guest's page,
-    /// Hosts on a host's page.
+    /// Hosts on a host's page. For a host, <paramref name="tab"/> picks the tab to open on (e.g. "updates").
     /// </summary>
-    public void Navigate(string key, object? arg = null)
+    public void Navigate(string key, object? arg = null, string? tab = null)
     {
         if (key == "inventory") key = "guests";
         switch (key)
@@ -101,6 +101,7 @@ public sealed partial class MainWindow : Window
                 break;
             case "host" when arg is string node:
                 if (!(ContentFrame.Content is HostPage hp && hp.Node == node)) ContentFrame.Navigate(typeof(HostPage), node);
+                if (tab is not null && ContentFrame.Content is HostPage page) page.ShowTab(tab);
                 break;
             default:
                 if (!_pages.TryGetValue(key, out var type)) return;

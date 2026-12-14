@@ -48,14 +48,8 @@ public sealed partial class MainWindow
         Item("hosts", "\uE968", "Hosts", count: state.Nodes.Count.ToString(), expanded: onHost ? true : null, selected: _navKey == "hosts");
         if (onHost)
         {
-            var items = new List<FrameworkElement>();
-            foreach (var n in state.Nodes.OrderBy(n => n.Name))
-            {
-                items.Add(NodeItem(n));
-                if (Equals(_navArg, n.Name))
-                    items.AddRange(guests.Where(g => g.Node == n.Name).Select(g => GuestItem(g, 40)));
-            }
-            Group(items);
+            // Just the hosts: their guests live under Guests.
+            Group(state.Nodes.OrderBy(n => n.Name).Select(NodeItem));
         }
 
         Item("images", "\uE958", "Storage & images");

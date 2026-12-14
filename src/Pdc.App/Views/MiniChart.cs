@@ -8,7 +8,8 @@ namespace Pdc.App.Views;
 
 /// <summary>
 /// A small line chart drawn in code (no chart library): a title, the latest value, and one or two
-/// series as lines with a soft fill under the first. Gaps (NaN) break the line.
+/// series as lines with a soft fill under the first. Gaps (NaN) break the line. With
+/// <see cref="Hover"/>, pointing at the chart shows a guide line and the values at that time.
 /// </summary>
 public sealed class MiniChart : Grid
 {
@@ -18,6 +19,12 @@ public sealed class MiniChart : Grid
     private IReadOnlyList<double>[] _series = [];
     private Brush[] _brushes = [];
     private double? _max;
+
+    // Hover readout
+    private IReadOnlyList<DateTime>? _times;
+    private (string Name, Func<double, string> Format)[] _hoverSeries = [];
+    private readonly List<UIElement> _overlay = [];
+    private int _hoverIndex = -1;
 
     public MiniChart()
     {
@@ -30,7 +37,102 @@ public sealed class MiniChart : Grid
         SetRow(_canvas, 1);
         Children.Add(_canvas);
         _canvas.SizeChanged += (_, _) => Draw();
+        // A background (even see-through) makes the whole canvas answer to the pointer, not just the lines.
+        _canvas.Background = (Brush)Application.Current.Resources["PdcClearBrush"];
+        _canvas.PointerMoved += (_, e) => ShowHover(e.GetCurrentPoint(_canvas).Position.X);
+        _canvas.PointerExited += (_, _) => ClearHover();
+        _canvas.PointerCanceled += (_, _) => ClearHover();
     }
+
+    /// <summary>
+    /// Turns on the hover readout: the time of each point, and a name and formatter per series
+    /// (same order as in <see cref="Set"/>).
+    /// </summary>
+    public MiniChart Hover(IReadOnlyList<DateTime> times, params (string Name, Func<double, string> Format)[] series)
+    {
+        _times = times;
+        _hoverSeries = series;
+        return this;
+    }
+
+    private void ClearHover()
+    {
+        foreach (var e in _overlay) _canvas.Children.Remove(e);
+        _overlay.Clear();
+        _hoverIndex = -1;
+    }
+
+    private void ShowHover(double x)
+    {
+        var count = _series.Length == 0 ? 0 : _series.Max(v => v.Count);
+        double w = _canvas.ActualWidth, h = _canvas.Height;
+        if (count < 2 || w <= 0) return;
+        var step = w / (count - 1);
+        var i = (int)Math.Clamp(Math.Round(x / step), 0, count - 1);
+        if (i == _hoverIndex) return;
+        ClearHover();
+        _hoverIndex = i;
+        var top = Top();
+        var px = i * step;
+        var res = Application.Current.Resources;
+
+        void Add(UIElement e) { _overlay.Add(e); _canvas.Children.Add(e); }
+        Add(new Line { X1 = px, X2 = px, Y1 = 0, Y2 = h, Stroke = (Brush)res["PdcTextSecondaryBrush"], StrokeThickness = 1, Opacity = 0.6, StrokeDashArray = [3, 3] });
+
+        var lines = new StackPanel { Spacing = 2 };
+        if (_times is { } t && i < t.Count)
+        {
+            var when = t[i];
+            lines.Children.Add(new TextBlock
+            {
+                Text = when.Date == DateTime.Today ? when.ToString("HH:mm") : when.ToString("ddd d MMM, HH:mm"),
+                FontSize = 11, Foreground = (Brush)res["PdcTextSecondaryBrush"],
+            });
+        }
+        for (var si = 0; si < _series.Length; si++)
+        {
+            var values = _series[si];
+            var v = i < values.Count ? values[i] : double.NaN;
+            if (!double.IsNaN(v))
+            {
+                var dot = new Ellipse { Width = 7, Height = 7, Fill = _brushes[si], Stroke = (Brush)res["PdcBgBrush"], StrokeThickness = 1.5 };
+                Canvas.SetLeft(dot, px - 3.5);
+                Canvas.SetTop(dot, Y(v, top, h) - 3.5);
+                Add(dot);
+            }
+            var (name, format) = si < _hoverSeries.Length ? _hoverSeries[si] : ("", (Func<double, string>)(d => d.ToString("0.##")));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            row.Children.Add(new Rectangle { Width = 8, Height = 8, RadiusX = 2, RadiusY = 2, Fill = _brushes[si], VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock
+            {
+                Text = (name.Length > 0 ? name + "  " : "") + (double.IsNaN(v) ? "–" : format(v)),
+                FontSize = 12, FontFamily = (FontFamily)res["PdcMonoFont"],
+            });
+            lines.Children.Add(row);
+        }
+
+        var card = new Border
+        {
+            Child = lines, Padding = new Thickness(8, 5, 8, 6), CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xF2, 0x14, 0x14, 0x14)),
+            BorderBrush = (Brush)res["PdcBorderBrush"], BorderThickness = new Thickness(1),
+            IsHitTestVisible = false,
+        };
+        card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var cw = card.DesiredSize.Width;
+        // Beside the guide line, flipping to the left near the right edge; above the chart if it's taller.
+        Canvas.SetLeft(card, px + 10 + cw > w ? Math.Max(0, px - 10 - cw) : px + 10);
+        Canvas.SetTop(card, Math.Min(0, h - card.DesiredSize.Height));
+        Add(card);
+    }
+
+    private double Top()
+    {
+        var top = _max ?? _series.SelectMany(s => s).Where(v => !double.IsNaN(v)).DefaultIfEmpty(0).Max();
+        return top <= 0 ? 1 : top;
+    }
+
+    private static double Y(double v, double top, double h) => h - Math.Clamp(v / top, 0, 1) * (h - 2) - 1;
 
     public string Title { get => _title.Text; set => _title.Text = value; }
 
@@ -47,13 +149,14 @@ public sealed class MiniChart : Grid
     private void Draw()
     {
         _canvas.Children.Clear();
+        _overlay.Clear();
+        _hoverIndex = -1;
         double w = _canvas.ActualWidth, h = _canvas.Height;
         var track = (Brush)Application.Current.Resources["PdcTrackBrush"];
         _canvas.Children.Add(new Line { X1 = 0, X2 = w, Y1 = h - 0.5, Y2 = h - 0.5, Stroke = track, StrokeThickness = 1 });
         if (w <= 0 || _series.Length == 0) return;
 
-        var top = _max ?? _series.SelectMany(s => s).Where(v => !double.IsNaN(v)).DefaultIfEmpty(0).Max();
-        if (top <= 0) top = 1;
+        var top = Top();
         for (var si = _series.Length - 1; si >= 0; si--)
         {
             var values = _series[si];
@@ -83,7 +186,7 @@ public sealed class MiniChart : Grid
             {
                 var v = values[i];
                 if (double.IsNaN(v)) { Flush(); continue; }
-                run.Add(new Point(i * step, h - Math.Clamp(v / top, 0, 1) * (h - 2) - 1));
+                run.Add(new Point(i * step, Y(v, top, h)));
             }
             Flush();
         }

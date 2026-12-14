@@ -14,6 +14,9 @@ public sealed partial class HostPage : Page
     private string _node = "";
     /// <summary>The host this page shows.</summary>
     public string Node => _node;
+
+    /// <summary>Switches to one of the tabs: summary, updates, repos, services, syslog, journal, system, network, disks, firewall, certs, report.</summary>
+    public void ShowTab(string key) => _tabs.Show(key);
     private readonly Tabs _tabs = new();
 
     public HostPage() => InitializeComponent();
@@ -156,15 +159,21 @@ public sealed partial class HostPage : Page
                 static double Last(IEnumerable<double> v) => v.Where(x => !double.IsNaN(x)).DefaultIfEmpty(double.NaN).Last();
                 var c = pts.Select(r => D(r, "cpu") * 100).ToList();
                 var w = pts.Select(r => D(r, "iowait") * 100).ToList();
+                var times = pts.Select(r => DateTimeOffset.FromUnixTimeSeconds((long)D(r, "time")).LocalDateTime).ToList();
+                static string Rate(double v) => double.IsNaN(v) ? "–" : $"{Fmt.Bytes((long)v)}/s";
                 cpu.Set($"now {Last(c):0.#}%  ·  IO delay {Last(w):0.##}%", 100, [(c, "PdcAccentBrush"), (w, "PdcDangerBrush")]);
+                cpu.Hover(times, ("CPU     ", v => $"{v:0.#}%"), ("IO delay", v => $"{v:0.##}%"));
                 var mu = pts.Select(r => D(r, "memused")).ToList();
                 var mt = pts.Select(r => D(r, "memtotal")).Where(v => !double.IsNaN(v)).DefaultIfEmpty(0).Max();
                 mem.Set($"{Fmt.Bytes((long)Last(mu))} of {Fmt.Bytes((long)mt)}", mt > 0 ? mt : null, [(mu, "PdcLxcBrush")]);
+                mem.Hover(times, ("Used", v => Fmt.Bytes((long)v)));
                 var ni = pts.Select(r => D(r, "netin")).ToList();
                 var no = pts.Select(r => D(r, "netout")).ToList();
                 net.Set($"{Fmt.Bytes((long)Last(ni))}/s in  ·  {Fmt.Bytes((long)Last(no))}/s out", null, [(ni, "PdcRunningBrush"), (no, "PdcAccentBrush")]);
+                net.Hover(times, ("In ", Rate), ("Out", Rate));
                 var la = pts.Select(r => D(r, "loadavg")).ToList();
                 load.Set($"{Last(la):0.00}", null, [(la, "PdcAccentBrush")]);
+                load.Hover(times, ("Load", v => $"{v:0.00}"));
             }
             catch (Exception ex) { _state.Error("Graphs", ex.Message); }
         }

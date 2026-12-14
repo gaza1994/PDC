@@ -150,19 +150,24 @@ public sealed partial class InventoryPage
         static double Last(IEnumerable<double> v) => v.Where(x => !double.IsNaN(x)).DefaultIfEmpty(double.NaN).Last();
         var cpu = pts.Select(p => p.Cpu * 100).ToList();
         var peak = cpu.Where(v => !double.IsNaN(v)).DefaultIfEmpty(0).Max();
+        var times = pts.Select(p => p.Time).ToList();
         _cpuChart.Set($"now {Last(cpu):0.#}%  ·  peak {peak:0.#}%", 100, [(cpu, "PdcAccentBrush")]);
+        _cpuChart.Hover(times, ("CPU", v => $"{v:0.#}%"));
 
         var mem = pts.Select(p => p.Mem).ToList();
         var maxMem = pts.Select(p => p.MaxMem).Where(v => !double.IsNaN(v)).DefaultIfEmpty(0).Max();
         _memChart!.Set($"{Fmt.Bytes((long)Last(mem))} of {Fmt.Bytes((long)maxMem)}", maxMem > 0 ? maxMem : null, [(mem, "PdcLxcBrush")]);
+        _memChart.Hover(times, ("Used", v => Fmt.Bytes((long)v)));
 
         var nin = pts.Select(p => p.NetIn).ToList();
         var nout = pts.Select(p => p.NetOut).ToList();
         _netChart!.Set($"{Rate(Last(nin))} in  ·  {Rate(Last(nout))} out", null, [(nin, "PdcRunningBrush"), (nout, "PdcAccentBrush")]);
+        _netChart.Hover(times, ("In ", Rate), ("Out", Rate));
 
         var dr = pts.Select(p => p.DiskRead).ToList();
         var dw = pts.Select(p => p.DiskWrite).ToList();
         _diskChart!.Set($"{Rate(Last(dr))} read  ·  {Rate(Last(dw))} write", null, [(dr, "PdcRunningBrush"), (dw, "PdcAccentBrush")]);
+        _diskChart.Hover(times, ("Read ", Rate), ("Write", Rate));
     }
 
     private static string Rate(double bytesPerSecond) => double.IsNaN(bytesPerSecond) ? "–" : $"{Fmt.Bytes((long)bytesPerSecond)}/s";

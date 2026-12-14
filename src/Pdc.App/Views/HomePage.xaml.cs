@@ -318,7 +318,7 @@ public sealed partial class HomePage : Page
         foreach (var (node, list) in _updates.Where(u => u.Value.Count > 0).OrderBy(u => u.Key))
         {
             var kernel = list.Any(p => p.Package.Contains("kernel", StringComparison.OrdinalIgnoreCase));
-            issues.Add(new("warn", $"{list.Count} package update{(list.Count == 1 ? "" : "s")} on {node}{(kernel ? ", including a new kernel" : "")}", "Review", () => Go("host", node)));
+            issues.Add(new("warn", $"{list.Count} package update{(list.Count == 1 ? "" : "s")} on {node}{(kernel ? ", including a new kernel" : "")}", "Review", () => App.MainWindow?.Navigate("host", node, "updates")));
         }
         if (_notBackedUp.Count == 1)
         {
@@ -328,7 +328,7 @@ public sealed partial class HomePage : Page
         else if (_notBackedUp.Count > 1)
             issues.Add(new("bad", $"{_notBackedUp.Count} guests aren't in any backup job: {string.Join(", ", _notBackedUp.Take(3).Select(x => string.IsNullOrWhiteSpace(x.Name) ? x.VmId.ToString() : x.Name))}{(_notBackedUp.Count > 3 ? "…" : "")}", "Backups", () => Go("backups")));
         foreach (var (node, days) in _certDays.Where(c => c.Value < 30))
-            issues.Add(new(days < 7 ? "bad" : "warn", days < 0 ? $"The certificate on {node} has expired" : $"The certificate on {node} expires in {days} day{(days == 1 ? "" : "s")}", "Renew", () => Go("host", node)));
+            issues.Add(new(days < 7 ? "bad" : "warn", days < 0 ? $"The certificate on {node} has expired" : $"The certificate on {node} expires in {days} day{(days == 1 ? "" : "s")}", "Renew", () => App.MainWindow?.Navigate("host", node, "certs")));
         foreach (var s in _storages.Where(s => Fmt.Percent(s.Total - s.Avail, s.Total) >= 85))
             issues.Add(new(Fmt.Percent(s.Total - s.Avail, s.Total) >= 95 ? "bad" : "warn", $"Storage {s.Storage} is {Fmt.Percent(s.Total - s.Avail, s.Total):0}% full", "Storage", () => Go("images")));
         var since = DateTime.Now.AddHours(-24);
@@ -379,6 +379,7 @@ public sealed partial class HomePage : Page
             // A fresh chart each redraw: an element can't be added while it still belongs to the last copy of this card.
             var chart = new MiniChart { Title = "CPU and memory" };
             chart.Set($"CPU peak {cpu.Max():0}% · memory {mem.Last():0}%", 100, [(cpu, "PdcAccentBrush"), (mem, "PdcBusyBrush")]);
+            chart.Hover(pts.Select(p => p.Time).ToList(), ("CPU   ", v => $"{v:0.#}%"), ("Memory", v => $"{v:0}%"));
             body.Children.Add(chart);
             var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
             legend.Children.Add(Legend("CPU", "PdcAccentBrush"));
