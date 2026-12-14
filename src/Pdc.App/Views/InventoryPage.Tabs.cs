@@ -41,12 +41,14 @@ public sealed partial class InventoryPage
         if (_tab == "cloudinit") BuildCloudInit(g);
         if (_tab == "firewall") FirewallPanel.Content = FirewallView.Build($"{Pdc.Core.Api.PveClient.GuestPath(g)}/firewall", FirewallLevel.Guest);
         MenuTemplate.IsEnabled = !g.IsTemplate && !g.IsRunning;
+        MenuMigrate.Visibility = _state.Nodes.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Every 2 s from the live timer: graphs and agent info every 30 s.</summary>
     private void OnLiveTick(Guest g)
     {
         MenuTemplate.IsEnabled = !g.IsTemplate && !g.IsRunning;
+        MenuMigrate.Visibility = _state.Nodes.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (++_slowTick % 15 != 0) return;
         _ = LoadChartsAsync(g);
         _ = LoadAgentAsync(g);

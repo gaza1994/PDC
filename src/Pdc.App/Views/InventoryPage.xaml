@@ -291,6 +291,9 @@
                                             <MenuFlyoutItem Text="Clone…" Click="Clone_Click">
                                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
+                                            <MenuFlyoutItem x:Name="MenuMigrate" Text="Migrate to another host…" Click="Migrate_Click">
+                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" /></MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
                                             <MenuFlyoutItem x:Name="MenuTemplate" Text="Convert to template…" Click="Template_Click">
                                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8F1;" /></MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
