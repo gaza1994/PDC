@@ -102,14 +102,16 @@ internal static class Program
                 {
                     await Task.Delay(250, cts.Token);
                     tick++;
-                    // The node's terminal only notices the shell has gone when it next gets input, so after
-                    // "logout" and a quiet moment, send it a harmless NUL. If it still hasn't hung up, end here.
+                    // The node's terminal (termproxy) only notices the shell has gone when something else
+                    // happens. Input makes it read the dead pty and fail its task ("error reading from pty",
+                    // shown red in the task log), so after "logout" and a quiet moment PDC hangs up first:
+                    // termproxy then ends as a normal client disconnect and its task finishes OK.
                     switch (logout.Check())
                     {
                         case LogoutWatch.Step.Nudge:
-                            Log.Write("shell logged out: nudging the node");
-                            await conn.SendInputAsync("\0", cts.Token);
-                            break;
+                            Log.Write("shell logged out: hanging up");
+                            cts.Cancel();
+                            continue;
                         case LogoutWatch.Step.GiveUp:
                             Log.Write("shell logged out and node still open: closing");
                             cts.Cancel();
