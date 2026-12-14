@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.UI.Xaml.Shapes;
 using Pdc.App.Services;
+using Pdc.App.Views.Kit;
 using Pdc.Core.Models;
 
 namespace Pdc.App.Views;
@@ -98,6 +99,8 @@ public sealed partial class HomePage : Page
         if (_state.Client is null) return;
         Body.Children.Clear();
         Body.Children.Add(Header());
+        _quick ??= QuickActions();
+        Body.Children.Add(_quick);
         Body.Children.Add(Tiles());
 
         var cols = new Grid { ColumnSpacing = 16 };
@@ -115,36 +118,71 @@ public sealed partial class HomePage : Page
         Body.Children.Add(cols);
     }
 
+    private PageBanner? _banner;
+    private FrameworkElement? _quick;
+
     private FrameworkElement Header()
     {
-        var g = new Grid();
-        var title = new StackPanel { Spacing = 2 };
-        title.Children.Add(new TextBlock { Text = "Overview", Style = (Style)Application.Current.Resources["PdcPageTitle"] });
         var nodes = _state.Nodes.Count;
-        title.Children.Add(new TextBlock
+        var hour = DateTime.Now.Hour;
+        var greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+        var subtitle = $"Here's how {_state.Profile?.Name ?? "your lab"} is doing · {nodes} host{(nodes == 1 ? "" : "s")} · updated {_updated:HH:mm:ss}";
+        if (_banner is not null)
         {
-            Text = $"{_state.Profile?.Name} · {nodes} host{(nodes == 1 ? "" : "s")} · updated {_updated:HH:mm:ss}",
-            FontSize = 12, Foreground = Res("PdcTextSecondaryBrush"),
-        });
-        g.Children.Add(title);
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        var shell = new Button { Content = "Host shell", Style = (Style)Application.Current.Resources["PdcPrimaryButton"], HorizontalAlignment = HorizontalAlignment.Left };
-        ToolTipService.SetToolTip(shell, "Root shell on the host (Ctrl+Shift+T)");
-        shell.Click += (_, _) => { if (_state.Nodes.FirstOrDefault(n => n.IsOnline) is { } n) _state.OpenHostShell(n.Name); };
-        actions.Children.Add(shell);
-        actions.Children.Add(Btn("New container", async () => await GuestDialogs.CreateLxcAsync(XamlRoot)));
-        actions.Children.Add(Btn("New VM", async () => await GuestDialogs.CreateVmAsync(XamlRoot)));
-        actions.Children.Add(Btn("Back up now", async () => await GuestDialogs.BackupNowAsync(XamlRoot, null)));
-        g.Children.Add(actions);
-        return g;
+            // Kept between redraws so the illustration isn't reloaded every refresh.
+            _banner.Title = greeting;
+            _banner.Subtitle = subtitle;
+            return _banner;
+        }
+        var banner = _banner = new PageBanner { Title = greeting, Subtitle = subtitle, Glyph = "\uE80F", Art = "home" };
+        return banner;
     }
 
-    private static Button Btn(string text, Func<Task> click)
+    /// <summary>The four things you most often start from here, as icon tiles.</summary>
+    private FrameworkElement QuickActions()
     {
-        var b = new Button { Content = text, Style = (Style)Application.Current.Resources["PdcButton"] };
-        b.Click += async (_, _) => await click();
-        return b;
+        var grid = new Grid { ColumnSpacing = 12 };
+        for (var i = 0; i < 4; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var items = new (string Glyph, string Title, string Hint, bool Primary, Func<Task> Run)[]
+        {
+            ("\uE756", "Host shell", "Root shell on the host · Ctrl+Shift+T", true, () =>
+            {
+                if (_state.Nodes.FirstOrDefault(n => n.IsOnline) is { } n) _state.OpenHostShell(n.Name);
+                return Task.CompletedTask;
+            }),
+            ("\uE7B8", "New container", "From a template, in a minute", false, async () => await GuestDialogs.CreateLxcAsync(XamlRoot)),
+            ("\uE7F4", "New VM", "Linux or Windows, from an ISO", false, async () => await GuestDialogs.CreateVmAsync(XamlRoot)),
+            ("\uE74E", "Back up now", "Pick guests and a storage", false, async () => await GuestDialogs.BackupNowAsync(XamlRoot, null)),
+        };
+        for (var i = 0; i < items.Length; i++)
+        {
+            var (glyph, title, hint, primary, run) = items[i];
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new Border
+            {
+                Width = 38, Height = 38, CornerRadius = new CornerRadius(10), VerticalAlignment = VerticalAlignment.Center,
+                Background = primary ? Res("PdcAccentBrush") : Res("PdcAccentSubtleBrush"),
+                Child = new FontIcon { Glyph = glyph, FontSize = 17, Foreground = primary ? new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x1A, 0x1A, 0x1A)) : Res("PdcAccentTextBrush") },
+            });
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+            text.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, FontSize = 14 });
+            text.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = Res("PdcTextSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+            var b = new Button
+            {
+                Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(8), Background = Res("PdcSurfaceBrush"),
+                BorderBrush = primary ? new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0x80, 0xE2, 0x6D, 0x00)) : Res("PdcBorderBrush"),
+                BorderThickness = new Thickness(1),
+            };
+            b.Click += async (_, _) => await run();
+            Grid.SetColumn(b, i);
+            grid.Children.Add(b);
+        }
+        return grid;
     }
 
     // ---------------------------------------------------------------- tiles
@@ -160,7 +198,7 @@ public sealed partial class HomePage : Page
         var grid = new Grid { ColumnSpacing = 12 };
         for (var i = 0; i < 4; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        Add(0, Tile("Guests", $"{running} of {guests.Count} running",
+        Add(0, Tile("\uE7F4", "Guests", $"{running} of {guests.Count} running",
             $"{vms} VM{(vms == 1 ? "" : "s")} · {cts} container{(cts == 1 ? "" : "s")}" + (busy > 0 ? $" · {busy} busy" : ""),
             Fmt.Percent(running, guests.Count), "PdcAccentBrush", () => Go("guests")));
 
@@ -169,7 +207,7 @@ public sealed partial class HomePage : Page
         {
             var n = nodes[0];
             var upd = _updates.TryGetValue(n.Name, out var u) ? u.Count : 0;
-            Add(1, Tile($"Host {n.Name}", n.IsOnline ? $"{n.Cpu * 100:0}% CPU · {Fmt.Percent(n.Mem, n.MaxMem):0}% RAM" : "offline",
+            Add(1, Tile("\uE968", $"Host {n.Name}", n.IsOnline ? $"{n.Cpu * 100:0}% CPU · {Fmt.Percent(n.Mem, n.MaxMem):0}% RAM" : "offline",
                 n.IsOnline ? $"online · up {Fmt.Uptime(n.Uptime)}" + (upd > 0 ? $" · {upd} updates" : "") : "not responding",
                 Fmt.Percent(n.Mem, n.MaxMem), "PdcAccentBrush", () => Go("host", n.Name)));
         }
@@ -177,25 +215,25 @@ public sealed partial class HomePage : Page
         {
             var online = nodes.Count(n => n.IsOnline);
             var cpu = nodes.Where(n => n.IsOnline).Select(n => n.Cpu * 100).DefaultIfEmpty(0).Average();
-            Add(1, Tile("Hosts", $"{online} of {nodes.Count} online", $"average CPU {cpu:0}%", Fmt.Percent(online, nodes.Count), "PdcRunningBrush", () => Go("hosts")));
+            Add(1, Tile("\uE968", "Hosts", $"{online} of {nodes.Count} online", $"average CPU {cpu:0}%", Fmt.Percent(online, nodes.Count), "PdcRunningBrush", () => Go("hosts")));
         }
 
         if (_storages.Count > 0)
         {
             long used = _storages.Sum(s => s.Total - s.Avail), total = _storages.Sum(s => s.Total);
             var fullest = _storages.OrderByDescending(s => Fmt.Percent(s.Total - s.Avail, s.Total)).First();
-            Add(2, Tile("Storage", $"{Fmt.Bytes(used)} of {Fmt.Bytes(total)}",
+            Add(2, Tile("\uEDA2", "Storage", $"{Fmt.Bytes(used)} of {Fmt.Bytes(total)}",
                 $"fullest: {fullest.Storage} at {Fmt.Percent(fullest.Total - fullest.Avail, fullest.Total):0}%",
                 Fmt.Percent(used, total), "PdcAccentBrush", () => Go("images")));
         }
-        else Add(2, Tile("Storage", "…", "loading", null, "PdcAccentBrush", () => Go("images")));
+        else Add(2, Tile("\uEDA2", "Storage", "…", "loading", null, "PdcAccentBrush", () => Go("images")));
 
         var since = DateTime.Now.AddHours(-24);
         var backups = _state.Tasks.Where(t => t.Type == "vzdump" && t.Started >= since).ToList();
         var ok = backups.Count(t => !t.IsRunning && t.Succeeded);
         var done = backups.Count(t => !t.IsRunning);
         var next = _nextBackup is { } nb ? $"next {(nb.Date == DateTime.Today ? "today" : nb.Date == DateTime.Today.AddDays(1) ? "tomorrow" : nb.ToString("ddd"))} {nb:HH:mm}" : "no scheduled job";
-        Add(3, Tile("Backups, last 24 hours",
+        Add(3, Tile("\uE74E", "Backups, last 24 hours",
             backups.Count == 0 ? "None run" : backups.Any(t => t.IsRunning) && done == 0 ? "Running now" : $"{ok} of {done} OK",
             next, done == 0 ? null : Fmt.Percent(ok, done), ok == done ? "PdcRunningBrush" : "PdcDangerBrush", () => Go("backups")));
         return grid;
@@ -203,10 +241,18 @@ public sealed partial class HomePage : Page
         void Add(int col, FrameworkElement e) { Grid.SetColumn(e, col); grid.Children.Add(e); }
     }
 
-    private static Button Tile(string label, string big, string sub, double? pct, string barBrush, Action click)
+    private static Button Tile(string glyph, string label, string big, string sub, double? pct, string barBrush, Action click)
     {
         var s = new StackPanel { Spacing = 8 };
-        s.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Res("PdcTextSecondaryBrush") });
+        var head = new Grid();
+        head.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Res("PdcTextSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new Border
+        {
+            Width = 30, Height = 30, CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Right,
+            Background = Res("PdcAccentSubtleBrush"),
+            Child = new FontIcon { Glyph = glyph, FontSize = 14, Foreground = Res("PdcAccentTextBrush") },
+        });
+        s.Children.Add(head);
         s.Children.Add(new TextBlock { Text = big, FontSize = 22, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         if (pct is { } p) s.Children.Add(Bar(p, barBrush));
         s.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = Res("PdcTextSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
@@ -234,10 +280,13 @@ public sealed partial class HomePage : Page
 
     // ---------------------------------------------------------------- cards
 
-    private static Border Card(string title, FrameworkElement body, string? linkText = null, Action? link = null)
+    private static Border Card(string glyph, string title, FrameworkElement body, string? linkText = null, Action? link = null)
     {
         var head = new Grid { Padding = new Thickness(14, 11, 14, 11), BorderBrush = Res("PdcBorderBrush"), BorderThickness = new Thickness(0, 0, 0, 1) };
-        head.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var t = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
+        t.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14, Foreground = Res("PdcAccentTextBrush"), VerticalAlignment = VerticalAlignment.Center });
+        t.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(t);
         if (linkText is not null && link is not null)
         {
             var h = new HyperlinkButton { Content = linkText, Padding = new Thickness(0), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, Foreground = Res("PdcAccentTextBrush") };
@@ -283,7 +332,7 @@ public sealed partial class HomePage : Page
         if (issues.Count == 0)
             list2.Children.Add(IssueRow(new("ok", "All clear: hosts online, guests backed up, nothing waiting.", "", () => { }), last: true));
         for (var i = 0; i < issues.Count; i++) list2.Children.Add(IssueRow(issues[i], i == issues.Count - 1));
-        var card = Card(issues.Count == 0 ? "Needs attention" : $"Needs attention · {issues.Count}", list2);
+        var card = Card("\uE7BA", issues.Count == 0 ? "Needs attention" : $"Needs attention · {issues.Count}", list2);
         return card;
     }
 
@@ -326,7 +375,7 @@ public sealed partial class HomePage : Page
             legend.Children.Add(Legend("Memory", "PdcBusyBrush"));
             body.Children.Add(legend);
         }
-        return Card(_loadNode is null ? "Host load, last 24 hours" : $"{_loadNode} load, last 24 hours", body, "Host page", _loadNode is null ? null : () => Go("host", _loadNode));
+        return Card("\uE9D2", _loadNode is null ? "Host load, last 24 hours" : $"{_loadNode} load, last 24 hours", body, "Host page", _loadNode is null ? null : () => Go("host", _loadNode));
     }
 
     private static StackPanel Legend(string text, string brush)
@@ -370,7 +419,7 @@ public sealed partial class HomePage : Page
             Cell(row, 3, new TextBlock { Text = Fmt.Bytes(g.Mem), FontFamily = Mono, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
             list.Children.Add(row);
         }
-        return Card("Busiest guests", list, "All guests", () => Go("guests"));
+        return Card("\uE945", "Busiest guests", list, "All guests", () => Go("guests"));
     }
 
     private Border Activity()
@@ -396,7 +445,7 @@ public sealed partial class HomePage : Page
             });
             list.Children.Add(row);
         }
-        return Card("Recent activity", list, "Activity", () => Go("activity"));
+        return Card("\uE81C", "Recent activity", list, "Activity", () => Go("activity"));
     }
 
     private static void Cell(Grid g, int col, FrameworkElement e) { Grid.SetColumn(e, col); g.Children.Add(e); }

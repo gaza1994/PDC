@@ -18,6 +18,7 @@ public sealed partial class LoginPage : Page
     public LoginPage()
     {
         InitializeComponent();
+        BusySlot.Children.Add(SpinnerSlot(Busy));
         AuthBox.SelectedIndex = 0;
         RealmBox.SelectedIndex = 0;
         _loading = true;
@@ -69,11 +70,20 @@ public sealed partial class LoginPage : Page
             Style = (Style)Application.Current.Resources["PdcMono"],
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
-        grid.Children.Add(text);
+        // A server badge in front of the name.
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), VerticalAlignment = VerticalAlignment.Center,
+            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["PdcAccentSubtleBrush"],
+            Child = new FontIcon { Glyph = "\uE968", FontSize = 16, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["PdcAccentTextBrush"] },
+        });
+        row.Children.Add(text);
+        grid.Children.Add(row);
 
         var busy = new ProgressRing { IsActive = false, Width = 14, Height = 14, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x1C, 0x17, 0x14)) };
         var connectContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        connectContent.Children.Add(busy);
+        connectContent.Children.Add(SpinnerSlot(busy));
         connectContent.Children.Add(new TextBlock { Text = "Connect" });
         var connect = new Button { Content = connectContent, Style = (Style)Application.Current.Resources["PdcPrimaryButton"], Tag = busy, Padding = new Thickness(16, 6, 16, 6) };
         connect.Click += async (_, _) => await QuickConnectAsync(p, connect);
@@ -308,10 +318,28 @@ public sealed partial class LoginPage : Page
         ErrorText.Visibility = Visibility.Visible;
     }
 
+    private readonly ProgressRing Busy = new() { IsActive = false, Width = 16, Height = 16, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x1C, 0x17, 0x14)) };
+
     private void SetBusy(bool busy)
     {
         Busy.IsActive = busy;
         ConnectButton.IsEnabled = !busy;
         if (busy) ErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>A plug icon that turns into the spinner while connecting.</summary>
+    private static Grid SpinnerSlot(ProgressRing ring)
+    {
+        var icon = new FontIcon { Glyph = "\uE703", FontSize = 14 };
+        ring.Visibility = Visibility.Collapsed;
+        ring.RegisterPropertyChangedCallback(ProgressRing.IsActiveProperty, (_, _) =>
+        {
+            ring.Visibility = ring.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            icon.Visibility = ring.IsActive ? Visibility.Collapsed : Visibility.Visible;
+        });
+        var g = new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+        g.Children.Add(icon);
+        g.Children.Add(ring);
+        return g;
     }
 }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" width="300" height="100">
+  <!-- a heartbeat line over a task timeline -->
+  <line x1="20" y1="80" x2="290" y2="80" stroke="#3A3A3A" stroke-width="2"/>
+  <g>
+    <rect x="30" y="72" width="60" height="16" rx="8" fill="#16302A" stroke="#3FB97F"/>
+    <rect x="100" y="72" width="40" height="16" rx="8" fill="#16302A" stroke="#3FB97F"/>
+    <rect x="150" y="72" width="80" height="16" rx="8" fill="#1B2B3B" stroke="#6CB6FF"/>
+    <rect x="240" y="72" width="40" height="16" rx="8" fill="#4A3117" stroke="#E26D00"/>
+  </g>
+  <path d="M20 44 H90 L102 44 L112 18 L124 64 L134 32 L142 44 H200 L208 36 L216 52 L222 44 H290" fill="none" stroke="#E26D00" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="112" cy="18" r="4" fill="#F5A355"/>
+  <circle cx="290" cy="44" r="4" fill="#262626" stroke="#E26D00" stroke-width="2"/>
+</svg>

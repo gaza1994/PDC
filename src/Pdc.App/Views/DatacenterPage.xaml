@@ -3,14 +3,12 @@
     x:Class="Pdc.App.Views.DatacenterPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:kit="using:Pdc.App.Views.Kit"
     Background="{StaticResource PdcBgBrush}">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="28,20" Spacing="18">
-            <StackPanel Spacing="4">
-                <TextBlock Text="Datacenter" Style="{StaticResource PdcPageTitle}" />
-                <TextBlock Text="Settings that apply to every node: storage, access, firewall, notifications and more." Style="{StaticResource PdcLabel}" />
-            </StackPanel>
+            <kit:PageBanner Title="Datacenter" Subtitle="Settings that apply to every node: storage, access, firewall, notifications and more." Glyph="&#xE912;" Art="datacenter" />
             <Border Style="{StaticResource PdcCard}" Padding="18">
                 <ContentControl x:Name="Body" HorizontalContentAlignment="Stretch" />
             </Border>

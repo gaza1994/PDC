@@ -8,6 +8,7 @@
     x:Class="Pdc.App.Views.InventoryPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:kit="using:Pdc.App.Views.Kit"
     Background="{StaticResource PdcBgBrush}">
 
     <Grid>
@@ -16,11 +17,14 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid ColumnSpacing="10">
+            <kit:PageBanner Title="Guests" Subtitle="Virtual machines and containers on every host. Click one to open its page." Glyph="&#xE7F4;" Art="guests" />
+
+            <Grid Grid.Row="1" ColumnSpacing="10" Margin="0,4,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -28,10 +32,10 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <TextBlock Text="Guests" Style="{StaticResource PdcPageTitle}" FontSize="22" />
+                    <FontIcon Glyph="&#xE71C;" FontSize="14" Foreground="{StaticResource PdcTextSecondaryBrush}" VerticalAlignment="Center" />
                     <TextBlock x:Name="CountText" Style="{StaticResource PdcMono}" VerticalAlignment="Center" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="16,0,0,0" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0" VerticalAlignment="Center">
                     <Button x:Name="ChipAll" Style="{StaticResource PdcChip}" Content="All" Tag="all" Click="Chip_Click" Padding="10,5" />
                     <Button x:Name="ChipVm" Style="{StaticResource PdcChip}" Content="VMs" Tag="qemu" Click="Chip_Click" Padding="10,5" />
                     <Button x:Name="ChipLxc" Style="{StaticResource PdcChip}" Content="Containers" Tag="lxc" Click="Chip_Click" Padding="10,5" />
@@ -54,9 +58,9 @@
             </Grid>
 
             <!-- Column headings; the rows use the same widths (InventoryPage.Columns). -->
-            <Grid x:Name="HeaderRow" Grid.Row="1" Padding="12,6,12,6" BorderBrush="{StaticResource PdcBorderBrush}" BorderThickness="0,0,0,1" />
+            <Grid x:Name="HeaderRow" Grid.Row="2" Padding="12,6,12,6" BorderBrush="{StaticResource PdcBorderBrush}" BorderThickness="0,0,0,1" />
 
-            <ListView x:Name="GuestList" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="True" ItemClick="GuestList_ItemClick"
+            <ListView x:Name="GuestList" Grid.Row="3" SelectionMode="None" IsItemClickEnabled="True" ItemClick="GuestList_ItemClick"
                       Padding="0" Margin="0">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem">
@@ -67,10 +71,10 @@
                     </Style>
                 </ListView.ItemContainerStyle>
             </ListView>
-            <TextBlock x:Name="EmptyText" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource PdcLabel}"
+            <TextBlock x:Name="EmptyText" Grid.Row="3" Visibility="Collapsed" Style="{StaticResource PdcLabel}"
                        Text="No guests match the filters." Margin="12" />
-            <TextBlock Grid.Row="3" Style="{StaticResource PdcLabel}" FontSize="12"
-                       Text="Click a guest to open its page. The button on the right does the obvious thing: a shell for containers, the console for VMs, Start when it's stopped." />
+            <TextBlock Grid.Row="4" Style="{StaticResource PdcLabel}" FontSize="12"
+                       Text="The button on the right of each row does the obvious thing: a shell for containers, the console for VMs, Start when it's stopped." />
         </Grid>
 
         <!-- ============================================================ one guest -->

@@ -210,7 +210,14 @@ public sealed partial class InventoryPage : Page
         name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         if (g.IsTemplate) name.FontStyle = Windows.UI.Text.FontStyle.Italic;
         Cell(1, name);
-        Cell(2, Text(g.Type == GuestType.Lxc ? "LXC" : "VM", false, dim));
+        var type = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        type.Children.Add(new FontIcon
+        {
+            Glyph = g.IsTemplate ? "\uE8A5" : g.Type == GuestType.Lxc ? "\uE7B8" : "\uE7F4", FontSize = 12,
+            Foreground = g.Type == GuestType.Lxc ? GuestRow.Res("PdcLxcBrush") : GuestRow.Res("PdcBusyBrush"),
+        });
+        type.Children.Add(Text(g.Type == GuestType.Lxc ? "LXC" : "VM", false, dim));
+        Cell(2, type);
 
         var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         var dot = new Ellipse { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center };

@@ -3,6 +3,7 @@
     x:Class="Pdc.App.Views.HostsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:kit="using:Pdc.App.Views.Kit"
     xmlns:local="using:Pdc.App.Views"
     Background="{StaticResource PdcBgBrush}">
 
@@ -11,17 +12,14 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid>
-            <StackPanel Spacing="4">
-                <TextBlock Text="Hosts" Style="{StaticResource PdcPageTitle}" />
-            </StackPanel>
-            <Button Style="{StaticResource PdcButton}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Click="Refresh_Click">
+        <kit:PageBanner Title="Hosts" Subtitle="Your PVE nodes. Open a root shell on one, or manage it: updates, network, disks and services." Glyph="&#xE968;" Art="hosts">
+            <Button Style="{StaticResource PdcButton}" Click="Refresh_Click">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE72C;" FontSize="13" />
                     <TextBlock Text="Refresh" />
                 </StackPanel>
             </Button>
-        </Grid>
+        </kit:PageBanner>
 
         <GridView x:Name="NodeGrid" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False" Padding="0">
             <GridView.ItemTemplate>
