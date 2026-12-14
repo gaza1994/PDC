@@ -341,7 +341,28 @@ public sealed partial class HostPage : Page
 
     // ---------------------------------------------------------------- certificates
 
-    private FrameworkElement CertificatesView() => new ListSection
+    private FrameworkElement CertificatesView() => Stack.Of(CertificateList(), AcmeDomains());
+
+    /// <summary>The node's ACME account and domains (acme and acmedomain0..5 in the node config), and ordering.</summary>
+    private FrameworkElement AcmeDomains() => new ObjectSection
+    {
+        Title = "ACME (Let's Encrypt)",
+        Intro = "Set up an account on the Datacenter page's ACME tab first. Each domain must point at this host, or use a DNS plugin.",
+        Load = () => Client.GetObjectAsync($"nodes/{_node}/config"),
+        Fields =
+        [
+            new Field("acme", "Account") { Placeholder = "account=default" },
+            .. Enumerable.Range(0, 3).Select(i => new Field($"acmedomain{i}", $"Domain {i + 1}") { Placeholder = i == 0 ? "domain=pve.example.com,plugin=cloudflare" : "" }),
+        ],
+        Save = form => Client.PutAsync($"nodes/{_node}/config", form),
+        Actions =
+        [
+            ("Order certificate", () => Ui.Run($"Order certificate for {_node}", c => c.PostTaskAsync($"nodes/{_node}/certificates/acme/certificate", new Dictionary<string, string?> { ["force"] = "1" }))),
+            ("Renew", () => Ui.Run($"Renew certificate for {_node}", c => c.PutTaskAsync($"nodes/{_node}/certificates/acme/certificate", new Dictionary<string, string?> { ["force"] = "1" }))),
+        ],
+    }.Build();
+
+    private FrameworkElement CertificateList() => new ListSection
     {
         Title = "Certificates",
         Intro = "The certificate the web UI and PDC see. If you replace it, PDC asks you to trust the new one on the next connect.",

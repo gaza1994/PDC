@@ -164,9 +164,12 @@ public sealed partial class PveClient : IDisposable
 
     private async Task<JsonElement> SendWithFormAsync(HttpMethod method, string path, IDictionary<string, string?>? form, CancellationToken ct)
     {
+        // A key ending in "[]" is an array parameter: its value, one item per line, is sent as repeated keys.
         var pairs = (form ?? new Dictionary<string, string?>())
             .Where(kv => kv.Value is not null)
-            .Select(kv => new KeyValuePair<string, string>(kv.Key, kv.Value!));
+            .SelectMany(kv => kv.Key.EndsWith("[]", StringComparison.Ordinal)
+                ? kv.Value!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(v => new KeyValuePair<string, string>(kv.Key[..^2], v))
+                : [new KeyValuePair<string, string>(kv.Key, kv.Value!)]);
         using var req = new HttpRequestMessage(method, path) { Content = new FormUrlEncodedContent(pairs) };
         return await SendAsync(req, authenticate: true, ct);
     }

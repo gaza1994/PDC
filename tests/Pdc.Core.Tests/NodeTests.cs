@@ -81,6 +81,15 @@ public class NodeTests
     }
 
     [Fact]
+    public async Task Array_keys_are_sent_repeated()
+    {
+        var (c, h) = LoggedIn();
+        h.On("POST", Api + "cluster/notifications/matchers", """{"data":null}""");
+        await c.PostAsync("cluster/notifications/matchers", new Dictionary<string, string?> { ["name"] = "m", ["target[]"] = "a\n b\r\n", ["map[]"] = "node=x,path=1" }, Ct);
+        Assert.Equal("name=m&target=a&target=b&map=node%3Dx%2Cpath%3D1", h.Requests.Last().Body);
+    }
+
+    [Fact]
     public async Task Generic_rows_flatten_values()
     {
         var (c, h) = LoggedIn();
