@@ -161,6 +161,7 @@
                         <!-- Tabs -->
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Button x:Name="TabSummary" Style="{StaticResource PdcChip}" Content="Summary" Tag="summary" Click="Tab_Click" />
+                            <Button x:Name="TabHardware" Style="{StaticResource PdcChip}" Content="Hardware" Tag="hardware" Click="Tab_Click" />
                             <Button x:Name="TabOptions" Style="{StaticResource PdcChip}" Content="Options" Tag="options" Click="Tab_Click" />
                             <Border x:Name="PendingBadge" Visibility="Collapsed" Background="{StaticResource PdcAccentSubtleBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
                                 <TextBlock x:Name="PendingText" FontSize="11" Foreground="{StaticResource PdcAccentBrush}" />
@@ -290,6 +291,7 @@
                                 </Button>
                             </StackPanel>
                         </StackPanel>
+                        <StackPanel x:Name="HardwarePanel" Spacing="10" Visibility="Collapsed" />
                         <StackPanel x:Name="OptionsPanel" Spacing="12" Visibility="Collapsed" />
                     </StackPanel>
                 </Grid>

@@ -600,6 +600,40 @@ public sealed class PveClient : IDisposable
         catch (PveApiException) { return null; } // agent off, not installed, or not running yet
     }
 
+    /// <summary>Moves a disk (VM) or volume (container) to another storage. Returns a UPID.</summary>
+    public async Task<string> MoveDiskAsync(Guest g, string disk, string storage, bool deleteSource, CancellationToken ct = default)
+    {
+        var form = new Dictionary<string, string?> { ["storage"] = storage, ["delete"] = deleteSource ? "1" : "0" };
+        if (g.Type == GuestType.Qemu)
+        {
+            form["disk"] = disk;
+            return Upid(await PostAsync($"{GuestPath(g)}/move_disk", form, ct));
+        }
+        form["volume"] = disk;
+        return Upid(await PostAsync($"{GuestPath(g)}/move_volume", form, ct));
+    }
+
+    /// <summary>USB devices plugged into the node, hubs left out.</summary>
+    public async Task<IReadOnlyList<UsbDevice>> GetUsbDevicesAsync(string node, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/hardware/usb", ct: ct);
+        return data.EnumerateArray()
+            .Where(e => Str(e, "class") is not "9" && Int(e, "class") != 9)
+            .Select(e => new UsbDevice(Str(e, "vendid")?.Replace("0x", "") ?? "", Str(e, "prodid")?.Replace("0x", "") ?? "",
+                $"{Int(e, "busnum")}-{Str(e, "usbpath") ?? Str(e, "port") ?? "?"}", Str(e, "manufacturer"), Str(e, "product"), Int(e, "speed")))
+            .OrderBy(d => d.Label).ToList();
+    }
+
+    /// <summary>PCI devices on the node.</summary>
+    public async Task<IReadOnlyList<PciDevice>> GetPciDevicesAsync(string node, CancellationToken ct = default)
+    {
+        var data = await GetAsync($"nodes/{node}/hardware/pci", ct: ct);
+        return data.EnumerateArray()
+            .Select(e => new PciDevice(Str(e, "id") ?? "", Str(e, "vendor_name"), Str(e, "device_name"),
+                e.TryGetProperty("iommugroup", out _) ? Int(e, "iommugroup") : -1, Str(e, "class") ?? ""))
+            .OrderBy(d => d.Id).ToList();
+    }
+
     /// <summary>size e.g. "+10G" or "64G".</summary>
     public async Task ResizeDiskAsync(Guest g, string disk, string size, CancellationToken ct = default)
         => await PutAsync($"{GuestPath(g)}/resize", new Dictionary<string, string?> { ["disk"] = disk, ["size"] = size }, ct);
