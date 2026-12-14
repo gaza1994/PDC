@@ -39,6 +39,7 @@ public sealed partial class InventoryPage
         TabCloudInit.Visibility = g.Type == GuestType.Qemu ? Visibility.Visible : Visibility.Collapsed;
         if (_tab == "cloudinit" && g.Type != GuestType.Qemu) SetTab("summary");
         if (_tab == "cloudinit") BuildCloudInit(g);
+        if (_tab == "firewall") FirewallPanel.Content = FirewallView.Build($"{Pdc.Core.Api.PveClient.GuestPath(g)}/firewall", FirewallLevel.Guest);
         MenuTemplate.IsEnabled = !g.IsTemplate && !g.IsRunning;
     }
 
@@ -61,6 +62,7 @@ public sealed partial class InventoryPage
         if (_tab == "hardware" && _selected is { } h) _ = BuildHardwareAsync(h);
         if (_tab == "backups" && _selected is { } bk) _ = BuildGuestBackupsAsync(bk);
         if (_tab == "cloudinit" && _selected is { } ci) BuildCloudInit(ci);
+        if (_tab == "firewall" && _selected is { } fw) FirewallPanel.Content = FirewallView.Build($"{Pdc.Core.Api.PveClient.GuestPath(fw)}/firewall", FirewallLevel.Guest);
     }
 
     private void SetTab(string tab)
@@ -71,7 +73,8 @@ public sealed partial class InventoryPage
         HardwarePanel.Visibility = tab == "hardware" ? Visibility.Visible : Visibility.Collapsed;
         BackupsPanel.Visibility = tab == "backups" ? Visibility.Visible : Visibility.Collapsed;
         CloudInitPanel.Visibility = tab == "cloudinit" ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var chip in new[] { TabSummary, TabHardware, TabCloudInit, TabBackups, TabOptions }) Highlight(chip, (string)chip.Tag == tab);
+        FirewallPanel.Visibility = tab == "firewall" ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var chip in new[] { TabSummary, TabHardware, TabCloudInit, TabBackups, TabFirewall, TabOptions }) Highlight(chip, (string)chip.Tag == tab);
     }
 
     private static void Highlight(Button chip, bool on)

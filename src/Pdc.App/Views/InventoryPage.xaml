@@ -173,6 +173,7 @@
                             <Button x:Name="TabHardware" Style="{StaticResource PdcChip}" Content="Hardware" Tag="hardware" Click="Tab_Click" />
                             <Button x:Name="TabCloudInit" Style="{StaticResource PdcChip}" Content="Cloud-init" Tag="cloudinit" Click="Tab_Click" />
                             <Button x:Name="TabBackups" Style="{StaticResource PdcChip}" Content="Backups" Tag="backups" Click="Tab_Click" />
+                            <Button x:Name="TabFirewall" Style="{StaticResource PdcChip}" Content="Firewall" Tag="firewall" Click="Tab_Click" />
                             <Button x:Name="TabOptions" Style="{StaticResource PdcChip}" Content="Options" Tag="options" Click="Tab_Click" />
                             <Border x:Name="PendingBadge" Visibility="Collapsed" Background="{StaticResource PdcAccentSubtleBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
                                 <TextBlock x:Name="PendingText" FontSize="11" Foreground="{StaticResource PdcAccentBrush}" />
@@ -309,6 +310,7 @@
                         <StackPanel x:Name="BackupsPanel" Spacing="10" Visibility="Collapsed" />
                         <ContentControl x:Name="CloudInitPanel" HorizontalContentAlignment="Stretch" Visibility="Collapsed" />
                         <StackPanel x:Name="OptionsPanel" Spacing="12" Visibility="Collapsed" />
+                        <ContentControl x:Name="FirewallPanel" HorizontalContentAlignment="Stretch" Visibility="Collapsed" />
                     </StackPanel>
                 </Grid>
             </Border>
