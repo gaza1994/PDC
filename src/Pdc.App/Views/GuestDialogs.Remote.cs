@@ -37,6 +37,13 @@ public static partial class GuestDialogs
         else
           echo "No supported package manager (apt, dnf or zypper) found." >&2; exit 3
         fi
+        # Give each Remote Desktop login its own desktop session. Without this, a user already logged in
+        # elsewhere (the web console, an earlier session) shares that session's D-Bus and the desktop
+        # (XFCE, GNOME...) quits at once: you log in and are dropped straight back out.
+        f=/etc/xrdp/startwm.sh
+        if [ -f "$f" ] && ! grep -q 'PDC:' "$f"; then
+          sed -i '1a # PDC: a fresh desktop session, even if this user is logged in elsewhere\nunset DBUS_SESSION_BUS_ADDRESS\nunset XDG_RUNTIME_DIR' "$f"
+        fi
         systemctl enable xrdp
         systemctl restart xrdp
         if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow 3389/tcp; fi
