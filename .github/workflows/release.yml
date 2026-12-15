@@ -54,6 +54,6 @@ jobs:
           dotnet vpk upload github --repoUrl "https://github.com/${{ github.repository }}" --token "$env:GH_TOKEN" `
             -o releases --tag "${{ github.ref_name }}" --releaseName "PDC $env:VERSION" --publish
           if ($LASTEXITCODE) { throw 'vpk upload failed.' }
-          $changes = gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="${{ github.ref_name }}" --jq .body
+          $changes = (gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="${{ github.ref_name }}" --jq .body) -join "`n"
           $notes = (Get-Content build/release-notes.md -Raw) + "`n" + $changes
           gh release edit "${{ github.ref_name }}" --repo "${{ github.repository }}" --notes "$notes"
