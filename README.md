@@ -54,13 +54,16 @@ dotnet build src/Pdc.App
 .\src\Pdc.App\bin\Debug\net10.0-windows10.0.19041.0\win-x64\PDC.exe
 ```
 
-To build the installer and update packages into `releases\`, bump `<Version>` in `src/Pdc.App/Pdc.App.csproj`, then run:
+### Releasing
+
+Push a version tag and GitHub Actions does the rest: runs the tests, builds the installer, portable zip and update packages, and publishes them as a GitHub release.
 
 ```powershell
-.\build\release.ps1
+git tag v0.2.7
+git push origin v0.2.7
 ```
 
-Installed copies check this repo's GitHub releases for updates, so publish a release tagged with the version (for example `v0.2.5`) and attach everything in `releases\`.
+Installed copies check this repo's releases each time they start. To build the same files locally instead (into `releases\`), run `.\build\release.ps1 -Version 0.2.7`.
 
 ### Try it without a PVE host
 

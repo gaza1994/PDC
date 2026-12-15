@@ -1,0 +1,59 @@
+# Builds and publishes a release when a version tag is pushed:
+#   git tag v0.2.7
+#   git push origin v0.2.7
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Version from tag
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Tag '${{ github.ref_name }}' isn't vX.Y.Z." }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Test
+        run: dotnet test --project tests/Pdc.Core.Tests -c Release
+
+      - name: Fetch the previous release (for a small delta update)
+        shell: pwsh
+        run: |
+          dotnet tool restore
+          dotnet vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" -o releases
+          if ($LASTEXITCODE) { Write-Host 'No earlier release found: this one is full-package only.' }
+          exit 0
+
+      - name: Build and pack
+        shell: pwsh
+        run: ./build/release.ps1 -Version $env:VERSION
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet vpk upload github --repoUrl "https://github.com/${{ github.repository }}" --token "$env:GH_TOKEN" `
+            -o releases --tag "${{ github.ref_name }}" --releaseName "PDC $env:VERSION" --publish
+          if ($LASTEXITCODE) { throw 'vpk upload failed.' }
+          $changes = gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="${{ github.ref_name }}" --jq .body
+          $notes = (Get-Content build/release-notes.md -Raw) + "`n" + $changes
+          gh release edit "${{ github.ref_name }}" --repo "${{ github.repository }}" --notes "$notes"
