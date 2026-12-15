@@ -66,7 +66,7 @@ public static class Updates
         if (Manager() is not { } mgr) return "No update source is set.";
         if (Ready is not null) return $"Version {Ready.TargetFullRelease.Version} is downloaded. Restart PDC to update.";
         var info = await mgr.CheckForUpdatesAsync();
-        if (info is null) return $"PDC {CurrentVersion} is the latest version.";
+        if (info is null) return "You're up to date.";
         await mgr.DownloadUpdatesAsync(info);
         Ready = info;
         ReadyChanged?.Invoke();

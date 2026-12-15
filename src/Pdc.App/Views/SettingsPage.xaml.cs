@@ -22,11 +22,9 @@ public sealed partial class SettingsPage : Page
         AboutText.Text = $"PDC: PVE Desktop Client {version?.ToString(3)}";
         ShowTools();
         UpdateSourceBox.Text = _state.Settings.UpdateSource ?? "";
-        UpdateSourceBox.PlaceholderText = Updates.Source ?? "Not set";
-        UpdateStatus.Text = Updates.IsInstalled
-            ? $"Installed version {Updates.CurrentVersion}."
-            : "This copy runs from a build folder, so it doesn't update itself. Use the installer for updates.";
-        RestartUpdateButton.Visibility = Updates.Ready is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSourceBox.PlaceholderText = "Built-in";
+        UpdateAdvanced.IsExpanded = !string.IsNullOrWhiteSpace(_state.Settings.UpdateSource);
+        ShowUpdateState(null);
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
@@ -34,14 +32,36 @@ public sealed partial class SettingsPage : Page
         CheckUpdatesButton.IsEnabled = false;
         UpdateRing.IsActive = true;
         UpdateStatus.Text = "Checking…";
-        try { UpdateStatus.Text = await Updates.CheckAsync(); }
-        catch (Exception ex) { UpdateStatus.Text = "Couldn't check for updates: " + ex.Message; }
-        finally
+        string message;
+        try { message = await Updates.CheckAsync(); }
+        catch (Exception ex) { message = "Couldn't check for updates: " + ex.Message; }
+        UpdateRing.IsActive = false;
+        CheckUpdatesButton.IsEnabled = true;
+        ShowUpdateState(message);
+    }
+
+    /// <summary>Version and status first; the update source stays under Advanced.</summary>
+    private void ShowUpdateState(string? lastCheck)
+    {
+        var version = Updates.IsInstalled ? Updates.CurrentVersion?.ToString()
+            : Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
+        if (Updates.Ready is { } ready)
         {
-            UpdateRing.IsActive = false;
-            CheckUpdatesButton.IsEnabled = true;
-            RestartUpdateButton.Visibility = Updates.Ready is null ? Visibility.Collapsed : Visibility.Visible;
+            UpdateHeadline.Text = $"Version {ready.TargetFullRelease.Version} is ready";
+            UpdateStatus.Text = $"You're on {version}. Restart PDC to finish updating.";
         }
+        else if (!Updates.IsInstalled)
+        {
+            UpdateHeadline.Text = $"PDC {version}";
+            UpdateStatus.Text = "This copy runs from a build folder, so it doesn't update itself. Install PDC to get updates.";
+        }
+        else
+        {
+            UpdateHeadline.Text = $"PDC {version}";
+            UpdateStatus.Text = lastCheck ?? "Updates are checked each time PDC starts.";
+        }
+        RestartUpdateButton.Visibility = Updates.Ready is null ? Visibility.Collapsed : Visibility.Visible;
+        CheckUpdatesButton.Visibility = Updates.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RestartUpdate_Click(object sender, RoutedEventArgs e) => Updates.RestartToUpdate();

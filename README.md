@@ -4,6 +4,8 @@ A Windows desktop control panel for Proxmox VE hosts. Create and manage VMs and 
 
 > **Unofficial.** PDC is an independent project and is not affiliated with or endorsed by Proxmox Server Solutions GmbH. Proxmox is a trademark of Proxmox Server Solutions GmbH.
 
+> **Built with AI.** Most of PDC's code was written by an AI coding assistant (Claude, by Anthropic), directed, reviewed and tested day to day against a real Proxmox VE host. It works well for that setup, but treat it like any young project: check what an action will do before you use it on hosts or guests you care about. Issues and fixes are welcome.
+
 ![Home](docs/screenshots/home.png)
 
 ## Highlights
@@ -52,13 +54,16 @@ dotnet build src/Pdc.App
 .\src\Pdc.App\bin\Debug\net10.0-windows10.0.19041.0\win-x64\PDC.exe
 ```
 
-To build the installer and update packages into `releases\`, bump `<Version>` in `src/Pdc.App/Pdc.App.csproj`, then run:
+### Releasing
+
+Push a version tag and GitHub Actions does the rest: runs the tests, builds the installer, portable zip and update packages, and publishes them as a GitHub release.
 
 ```powershell
-.\build\release.ps1
+git tag v0.2.7
+git push origin v0.2.7
 ```
 
-Installed copies check this repo's GitHub releases for updates, so publish a release tagged with the version (for example `v0.2.5`) and attach everything in `releases\`.
+Installed copies check this repo's releases each time they start. To build the same files locally instead (into `releases\`), run `.\build\release.ps1 -Version 0.2.7`.
 
 ### Try it without a PVE host
 

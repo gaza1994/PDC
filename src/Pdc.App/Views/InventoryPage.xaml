@@ -19,7 +19,6 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <kit:PageBanner Title="Guests" Subtitle="Virtual machines and containers on every host. Click one to open its page." Glyph="&#xE7F4;" Art="guests" />
@@ -73,8 +72,6 @@
             </ListView>
             <TextBlock x:Name="EmptyText" Grid.Row="3" Visibility="Collapsed" Style="{StaticResource PdcLabel}"
                        Text="No guests match the filters." Margin="12" />
-            <TextBlock Grid.Row="4" Style="{StaticResource PdcLabel}" FontSize="12"
-                       Text="The button on the right of each row does the obvious thing: a shell for containers, the console for VMs, Start when it's stopped." />
         </Grid>
 
         <!-- ============================================================ one guest -->
