@@ -4,6 +4,8 @@ A Windows desktop control panel for Proxmox VE hosts. Create and manage VMs and 
 
 > **Unofficial.** PDC is an independent project and is not affiliated with or endorsed by Proxmox Server Solutions GmbH. Proxmox is a trademark of Proxmox Server Solutions GmbH.
 
+> **Built with AI.** Most of PDC's code was written by an AI coding assistant (Claude, by Anthropic), directed, reviewed and tested day to day against a real Proxmox VE host. It works well for that setup, but treat it like any young project: check what an action will do before you use it on hosts or guests you care about. Issues and fixes are welcome.
+
 ![Home](docs/screenshots/home.png)
 
 ## Highlights
