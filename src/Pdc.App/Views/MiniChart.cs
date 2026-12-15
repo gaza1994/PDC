@@ -13,8 +13,8 @@ namespace Pdc.App.Views;
 /// </summary>
 public sealed class MiniChart : Grid
 {
-    private readonly TextBlock _title = new() { FontSize = 12 };
-    private readonly TextBlock _value = new() { HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly TextBlock _title = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+    private readonly TextBlock _value = new() { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.NoWrap };
     private readonly Canvas _canvas = new() { Height = 64, Margin = new Thickness(0, 6, 0, 0) };
     private IReadOnlyList<double>[] _series = [];
     private Brush[] _brushes = [];
@@ -30,6 +30,11 @@ public sealed class MiniChart : Grid
     {
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        // Title on the left gives way (shortened with …) so the live figures on the right never overlap it.
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        SetColumn(_value, 1);
+        SetColumnSpan(_canvas, 2);
         _title.Style = (Style)Application.Current.Resources["PdcLabel"];
         _value.Style = (Style)Application.Current.Resources["PdcMono"];
         Children.Add(_title);
@@ -134,7 +139,7 @@ public sealed class MiniChart : Grid
 
     private static double Y(double v, double top, double h) => h - Math.Clamp(v / top, 0, 1) * (h - 2) - 1;
 
-    public string Title { get => _title.Text; set => _title.Text = value; }
+    public string Title { get => _title.Text; set { _title.Text = value; ToolTipService.SetToolTip(_title, value); } }
 
     /// <summary>Series share one scale: max (e.g. 100 for %) or the largest value seen.</summary>
     public void Set(string valueText, double? max, (IReadOnlyList<double> Values, string Brush)[] series)

@@ -55,8 +55,10 @@ dotnet build src/Pdc.App
 To build the installer and update packages into `releases\`, bump `<Version>` in `src/Pdc.App/Pdc.App.csproj`, then run:
 
 ```powershell
-.\build\release.ps1 -UpdateSource https://github.com/gaza1994/PDC
+.\build\release.ps1
 ```
+
+Installed copies check this repo's GitHub releases for updates, so publish a release tagged with the version (for example `v0.2.5`) and attach everything in `releases\`.
 
 ### Try it without a PVE host
 
@@ -82,3 +84,7 @@ $env:PDC_DATA_DIR = "$env:TEMP\pdc-demo"; .\src\Pdc.App\bin\Debug\net10.0-window
 - `docs/ROADMAP.md`: how PDC covers the PVE API, phase by phase.
 
 Settings and logs live in `%LOCALAPPDATA%\PDC`, or in the folder named by `PDC_DATA_DIR`.
+
+## License
+
+[MIT](LICENSE): use it, change it and share it however you like.

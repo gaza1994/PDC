@@ -4,8 +4,9 @@
 
 .DESCRIPTION
     Publishes a self-contained release build, then packs it into releases\. Installed copies of PDC
-    look for updates at the -UpdateSource baked in here (by default this repo's releases\ folder),
-    so running this script again with a higher version is all it takes to ship an update.
+    look for updates at the -UpdateSource baked in here: by default the GitHub releases of
+    gaza1994/PDC. To ship an update, run this script with a higher version and upload everything in
+    releases\ to a new GitHub release.
 
 .EXAMPLE
     .\build\release.ps1
@@ -16,8 +17,8 @@
     Builds 0.2.1 (bump <Version> in the .csproj too, so the app reports the same number).
 
 .EXAMPLE
-    .\build\release.ps1 -UpdateSource https://github.com/owner/pdc
-    Installed copies take updates from that repo's GitHub releases (upload releases\ there).
+    .\build\release.ps1 -UpdateSource F:\pdc-releases
+    Installed copies take updates from a folder instead (handy for testing an update locally).
 #>
 param(
     [string]$Version,
@@ -33,7 +34,7 @@ if (-not $Version) {
     if (-not $Version) { throw "No <Version> in $csproj; pass -Version." }
 }
 $releases = Join-Path $root 'releases'
-if (-not $UpdateSource) { $UpdateSource = $releases }
+if (-not $UpdateSource) { $UpdateSource = 'https://github.com/gaza1994/PDC' }
 $publish = Join-Path $root 'artifacts\publish'
 
 Write-Host "PDC $Version  (updates from: $UpdateSource)" -ForegroundColor Cyan
