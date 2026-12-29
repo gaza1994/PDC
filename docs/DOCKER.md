@@ -1,0 +1,114 @@
+# Docker in PDC: the plan
+
+Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
+
+**Status:** planned, nothing built yet.
+
+**Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, stack, `docker run` and images screens. Names and numbers in them are made up.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Where Docker runs | A dedicated Debian 13 VM that PDC creates | Docker supports Debian. A VM keeps Docker away from the host itself. |
+| What PDC talks to | The Docker Engine directly, not Dockge, Arcane or Portainer | Nothing extra to install, update or sign in to |
+| How it connects | SSH with a key PDC makes for this VM. API calls go through `docker system dial-stdio`. | No Docker port is opened on the network |
+| Where the key lives | Windows Credential Manager | Access to Docker is as good as root on that VM |
+| Stacks | Plain files at `/opt/stacks/<name>/compose.yaml`, with an optional `.env` | They work without PDC, and it's the layout Dockge uses |
+| One VM or many | One VM to start with; the code allows for several | Enough for a home lab |
+| Resource bumps | PDC advises, you click | PDC only runs while it's open, and a runaway container shouldn't be able to eat the host |
+
+## One-click setup
+
+**The screen** has sensible defaults, so the normal path is one button:
+
+| Setting | Default |
+|---|---|
+| Name | `docker` |
+| Size | 2 cores, 4 GB memory, 40 GB disk |
+| Disk goes on | The best storage: SSD first, then most free space. Every usable storage is listed with its type and free space. |
+| Second disk | Off. Optional, from any storage, for bulky data such as media. Mounted at `/data`. |
+| Address | DHCP, or a static address |
+| Start when the host boots | On |
+| Backups | On: joins the existing backup job |
+
+**What it does**, each step shown as it runs:
+
+1. Make an SSH key.
+2. Download the Debian 13 cloud image, once. If no storage accepts imports, offer to turn that on for one.
+3. Create the VM with start on boot, a serial port, the guest agent setting, and hotplug for disk, network, CPU and memory.
+4. Start it and find its address.
+5. Install Docker Engine, Compose and the guest agent, from Docker's and Debian's own repositories.
+6. Create `/opt/stacks`, then run a test container and remove it.
+7. Join the backup job.
+
+**If a step fails:** say what went wrong in plain words, with **Try again** from that step or **Delete the VM**. Closing PDC part-way is safe: it offers to carry on next time.
+
+**Backups**
+- A job that covers all guests already includes the new VM. If the VM's ID is on its exclude list, say so.
+- A job that lists guests gets this one added.
+- Several jobs: use the one that covers the most guests, and let you change it.
+- No job: offer to create a nightly one.
+- The last screen names the job and its next run.
+
+**An existing Docker machine** can be added instead: PDC installs its key through the guest agent (VMs) or `pct` (containers). This comes after the one-click path.
+
+## Resources, with the guesswork taken out
+
+A card on the Docker page shows memory, CPU and disk now, the peak over the last day and week, and which containers use the most.
+
+| Advice | When |
+|---|---|
+| More memory | Peak above 85% in the last week |
+| More cores | Above 80% for a sustained stretch, not a short spike |
+| More disk | Above 80% full. Offers to clean up unused images first. |
+| Less memory or fewer cores | Peak under 30% for a week. Shown quietly, never as a warning. |
+
+- **The button** says exactly what will change, for example "Go from 4 to 6 GB".
+- **The host comes first:** advice counts what every running guest is allowed to use and keeps a reserve for the host. If there's no room, it says so.
+- **Limits:** disks only grow. Shrinking memory or cores needs a restart, and the button says so.
+- The thresholds are starting points, to tune with real use.
+
+## The Docker section
+
+A **Docker** entry in the sidebar, between Hosts and Storage & images.
+
+| Tab | Contents |
+|---|---|
+| Overview | Resources card, stacks and their state, anything needing attention |
+| Containers | State, image, ports, CPU, memory. Start, stop, restart, logs, shell, recreate, delete. |
+| Stacks | Create, edit, deploy, update, stop, delete. YAML editor with a check before deploying. |
+| Images | Pull, update, delete, clean up unused |
+| Volumes | Size, what uses them, create, delete, clean up unused |
+| Networks | Create, delete, what's connected |
+
+- **Shells and live logs** open in Windows Terminal, like every other PDC console. A log preview shows in the app.
+- **Paste a `docker run` command** and PDC turns it into a stack to review. Any option it can't translate is listed, never dropped silently.
+- **Published ports** are links that open in the browser.
+- **Volumes are never deleted by default.** Removing a stack keeps its data unless you tick the box and confirm.
+- **Secrets:** values that look like passwords are masked in the app, but they're stored as plain text in the stack's files, as with any Compose setup. PDC says so.
+
+## To prove first
+
+These decide details of the design, so they're tested on a throwaway VM before any UI is built.
+
+1. **Finding the address.** Debian's cloud image has no guest agent (checked in the official package list). The plan is to read the address from the VM's serial output through the PVE API. Fallbacks, in order: a static address, then AlmaLinux, whose cloud image build includes the agent but which Docker doesn't list as supported.
+2. **Growing memory and cores live.** PVE needs NUMA and hotplug turned on, and the guest has to bring the new memory online. If it isn't reliable on Debian 13, bumps restart the VM, with a warning.
+3. **The Docker API over SSH from Windows,** including live streams such as logs and stats.
+
+## Build order
+
+| Phase | What you get |
+|---|---|
+| 0. Prove it | The three tests above, with results written here |
+| 1. One-click setup | Setup, basic container list with start, stop, logs and shell, and the resources card with bumps |
+| 2. Stacks | The editor, deploy, update, and `docker run` conversion |
+| 3. The rest of Docker | Single containers, images, volumes, networks, clean-up |
+| 4. Fits in everywhere | Ctrl+K, Home's "Needs attention", image update badges, adding an existing Docker machine |
+
+Phase 1 ends with a real run on the PVE host, started by its owner.
+
+## Rules
+- The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.
+- The demo server gains a fake Docker host, so screenshots never show a real setup.
+- Not planned: Kubernetes, Swarm, and building images from source.
