@@ -26,7 +26,7 @@ Goal: one click gives you a Docker host on your PVE server, and PDC manages ever
 |---|---|
 | Name | `docker` |
 | Size | 2 cores, 4 GB memory, 40 GB disk |
-| Disk goes on | The best storage: SSD first, then types that support snapshots, then most free space. Free space alone isn't enough: on the test host the roomiest storage was the slow one. Every usable storage is listed with its type and free space. |
+| Disk goes on | The best storage: NVMe, then SATA SSD, then hard disk, going by the disk type PVE reports and never by the storage's name. Between equals: one that supports snapshots, then most free space. Any SSD is a good choice, so only hard disks are marked as slower. Every usable storage is listed with its type and free space. |
 | Second disk | Off. Optional, from any storage, for bulky data such as media. Mounted at `/data`. |
 | Address | DHCP, or a static address |
 | Start when the host boots | On |
