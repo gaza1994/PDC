@@ -17,6 +17,7 @@ public static class DockerOverSsh
             ConnectCallback = (_, _) => ValueTask.FromResult<Stream>(ProcessStream.Start(ssh("docker system dial-stdio"))),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
             UseProxy = false,
+            MaxConnectionsPerServer = 4, // each one is an ssh process, and sshd turns away bursts of them
         };
         return new HttpClient(handler) { BaseAddress = new Uri("http://docker/"), Timeout = Timeout.InfiniteTimeSpan };
     }

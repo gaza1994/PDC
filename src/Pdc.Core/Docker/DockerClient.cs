@@ -1,0 +1,122 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+namespace Pdc.Core.Docker;
+
+public sealed record DockerPort(int Private, int Public, string Protocol)
+{
+    /// <summary>Whether it's worth offering as a web link.</summary>
+    public bool IsTcp => Protocol == "tcp";
+}
+
+public sealed record DockerContainer(string Id, string Name, string Image, string State, string Status, string Stack, IReadOnlyList<DockerPort> Ports)
+{
+    public bool IsRunning => State is "running";
+    /// <summary>Docker's wording for a container that ended with an error, e.g. "Exited (1) 2 hours ago".</summary>
+    public bool Failed => State is "dead" or "restarting" || (State == "exited" && !Status.StartsWith("Exited (0)", StringComparison.Ordinal)
+        // 137 and 143 are what a normal stop looks like.
+        && !Status.StartsWith("Exited (137)", StringComparison.Ordinal) && !Status.StartsWith("Exited (143)", StringComparison.Ordinal));
+}
+
+/// <summary>One look at the machine: per-container CPU and memory, and its own totals.</summary>
+public sealed record DockerFigures(DockerUsage Machine, IReadOnlyDictionary<string, (double CpuPercent, long Memory)> Containers);
+
+/// <summary>The Docker Engine API, over whatever HttpClient it's given.</summary>
+public sealed class DockerClient(HttpClient http)
+{
+    private async Task<string> SendAsync(HttpMethod method, string path, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(60));
+        using var req = new HttpRequestMessage(method, path);
+        using var r = await http.SendAsync(req, limit.Token);
+        var body = await r.Content.ReadAsStringAsync(limit.Token);
+        // 304: already in the state you asked for.
+        if (r.IsSuccessStatusCode || r.StatusCode == HttpStatusCode.NotModified) return body;
+        string? why = null;
+        try { using var d = JsonDocument.Parse(body); why = d.RootElement.GetProperty("message").GetString(); } catch { /* not JSON */ }
+        throw new InvalidOperationException(why ?? $"Docker answered {(int)r.StatusCode} {r.ReasonPhrase}");
+    }
+
+    public async Task<string> VersionAsync(CancellationToken ct = default)
+    {
+        using var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, "version", ct));
+        return d.RootElement.GetProperty("Version").GetString() ?? "";
+    }
+
+    public async Task<IReadOnlyList<DockerContainer>> ContainersAsync(CancellationToken ct = default)
+    {
+        using var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, "containers/json?all=1", ct));
+        return d.RootElement.EnumerateArray().Select(Parse).OrderBy(c => c.Stack.Length == 0).ThenBy(c => c.Stack).ThenBy(c => c.Name).ToList();
+    }
+
+    private static DockerContainer Parse(JsonElement e)
+    {
+        string S(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        var ports = new List<DockerPort>();
+        if (e.TryGetProperty("Ports", out var ps) && ps.ValueKind == JsonValueKind.Array)
+            foreach (var p in ps.EnumerateArray())
+            {
+                // Bound to the machine itself only: not reachable from here.
+                if (!p.TryGetProperty("PublicPort", out var pub) || (p.TryGetProperty("IP", out var ip) && ip.GetString() is "127.0.0.1" or "::1")) continue;
+                ports.Add(new DockerPort(p.GetProperty("PrivatePort").GetInt32(), pub.GetInt32(), p.GetProperty("Type").GetString() ?? "tcp"));
+            }
+        var stack = e.TryGetProperty("Labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty("com.docker.compose.project", out var c) ? c.GetString() ?? "" : "";
+        var name = e.TryGetProperty("Names", out var n) && n.ValueKind == JsonValueKind.Array && n.GetArrayLength() > 0 ? n[0].GetString()!.TrimStart('/') : S("Id")[..12];
+        // IPv4 and IPv6 are listed separately.
+        return new DockerContainer(S("Id"), name, S("Image"), S("State"), S("Status"), stack, ports.Distinct().OrderBy(p => p.Public).ToList());
+    }
+
+    /// <summary>action: start, stop or restart.</summary>
+    public Task ActAsync(string id, string action, CancellationToken ct = default) => SendAsync(HttpMethod.Post, $"containers/{id}/{action}", ct);
+
+    /// <summary>Deletes a container. Its volumes are always kept.</summary>
+    public Task RemoveAsync(string id, CancellationToken ct = default) => SendAsync(HttpMethod.Delete, $"containers/{id}?force=1", ct);
+
+    public async Task<string> LogsAsync(string id, int lines = 300, CancellationToken ct = default)
+    {
+        bool tty;
+        using (var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, $"containers/{id}/json", ct)))
+            tty = d.RootElement.GetProperty("Config").GetProperty("Tty").GetBoolean();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        using var r = await http.GetAsync($"containers/{id}/logs?stdout=1&stderr=1&tail={lines}", HttpCompletionOption.ResponseHeadersRead, limit.Token);
+        if (!r.IsSuccessStatusCode) throw new InvalidOperationException($"Docker couldn't read the logs ({(int)r.StatusCode}).");
+        await using var s = await r.Content.ReadAsStreamAsync(limit.Token);
+        var sb = new StringBuilder();
+        if (tty) sb.Append(await new StreamReader(s, Encoding.UTF8).ReadToEndAsync(limit.Token));
+        else await foreach (var (_, text) in DockerLogFrames.ReadAsync(s, limit.Token)) sb.Append(text);
+        return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\x1b\[[0-9;?]*[ -/]*[@-~]", "").Replace("\r", "").TrimEnd();
+    }
+
+    // ---------------------------------------------------------------- figures from DockerScripts.Watch
+
+    /// <summary>Reads one block of the watch script's output (the lines before its ".").</summary>
+    public static DockerFigures? ParseFigures(IEnumerable<string> lines)
+    {
+        DockerUsage? machine = null;
+        var each = new Dictionary<string, (double, long)>();
+        foreach (var line in lines)
+        {
+            var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length >= 4 && p[0] == "c") each[p[1]] = (Num(p[2].TrimEnd('%')), Size(p[3]));
+            else if (p.Length == 8 && p[0] == "h") machine = DockerUsage.Parse(line[2..]);
+        }
+        return machine is null ? null : new DockerFigures(machine, each);
+    }
+
+    private static double Num(string s) => double.TryParse(s, CultureInfo.InvariantCulture, out var v) ? v : 0;
+
+    /// <summary>"12.5MiB" in bytes.</summary>
+    internal static long Size(string s)
+    {
+        var i = s.TakeWhile(c => char.IsDigit(c) || c == '.').Count();
+        return (long)(Num(s[..i]) * s[i..] switch
+        {
+            "KiB" => 1024.0, "MiB" => 1048576.0, "GiB" => 1073741824.0, "TiB" => 1099511627776.0,
+            "kB" => 1e3, "MB" => 1e6, "GB" => 1e9, _ => 1.0,
+        });
+    }
+}

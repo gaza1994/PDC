@@ -73,6 +73,9 @@ public sealed class ConsoleLauncher(ToolLocator tools)
     public LaunchCommand GuestSsh(string user, string ip, string title) =>
         Terminal(title, SshArgs(new SshTarget(user, ip, 22), tty: false));
 
+    /// <summary>A terminal tab on a Docker machine: args from DockerSsh.TerminalArgs.</summary>
+    public LaunchCommand Docker(IReadOnlyList<string> args, string title) => Terminal(title, args);
+
     public LaunchCommand Rdp(string ip) => new(Tools.Mstsc, [$"/v:{ip}"]);
 
     public LaunchCommand Spice(string vvFile) =>
