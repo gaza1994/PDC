@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status:** planned, nothing built yet.
+**Status:** phase 0 passed on a real host. No screens built yet.
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, stack, `docker run` and images screens. Names and numbers in them are made up.
 
@@ -26,7 +26,7 @@ Goal: one click gives you a Docker host on your PVE server, and PDC manages ever
 |---|---|
 | Name | `docker` |
 | Size | 2 cores, 4 GB memory, 40 GB disk |
-| Disk goes on | The best storage: SSD first, then most free space. Every usable storage is listed with its type and free space. |
+| Disk goes on | The best storage: SSD first, then types that support snapshots, then most free space. Free space alone isn't enough: on the test host the roomiest storage was the slow one. Every usable storage is listed with its type and free space. |
 | Second disk | Off. Optional, from any storage, for bulky data such as media. Mounted at `/data`. |
 | Address | DHCP, or a static address |
 | Start when the host boots | On |
@@ -109,7 +109,16 @@ dotnet run --project tools/docker-proof
 
 Add `-- --plan` to see the plan only, `-- --keep` to keep the VM, or `-- --cleanup` to delete one left behind.
 
-**Results:** not run on a real host yet.
+**Results, 29 December 2026, on a real host: tests 1 to 3 all passed** in 1.8 minutes, download included.
+
+| Test | Result | What it means for the design |
+|---|---|---|
+| Address from the boot output | Found 42 s after starting, with the VM's SSH host keys | DHCP by default. PDC checks the host key on its first connection instead of trusting it blindly. The fallbacks stay as fallbacks. |
+| Memory, 2 to 3 GB live | Worked with no help | Memory bumps don't restart the VM |
+| Cores, 3 to 4 live | Worked, but the new core had to be switched on inside the guest | Setup adds a small udev rule that does this. The rule itself is still to be tested. |
+| Docker over SSH | First call 199 ms, then 1 ms. Live logs, live stats and a Compose stack all worked. | Used as planned |
+| Installing Docker | 12 s | Setup should take around two minutes |
+
 
 These decide details of the design, so they're tested on a throwaway VM before any UI is built.
 
