@@ -101,6 +101,16 @@ New stacks and existing ones open in the same editor, with three views: **Builde
 
 ## To prove first
 
+`tools/docker-proof` tests 1 to 3 on a throwaway VM, then deletes it. It uses PDC's saved connection, says what it will do, and asks before it starts:
+
+```powershell
+dotnet run --project tools/docker-proof
+```
+
+Add `-- --plan` to see the plan only, `-- --keep` to keep the VM, or `-- --cleanup` to delete one left behind.
+
+**Results:** not run on a real host yet.
+
 These decide details of the design, so they're tested on a throwaway VM before any UI is built.
 
 1. **Finding the address.** Debian's cloud image has no guest agent (checked in the official package list). The plan is to read the address from the VM's serial output through the PVE API. Fallbacks, in order: a static address, then AlmaLinux, whose cloud image build includes the agent but which Docker doesn't list as supported.
