@@ -77,16 +77,27 @@ A **Docker** entry in the sidebar, between Hosts and Storage & images.
 |---|---|
 | Overview | Resources card, stacks and their state, anything needing attention |
 | Containers | State, image, ports, CPU, memory. Start, stop, restart, logs, shell, recreate, delete. |
-| Stacks | Create, edit, deploy, update, stop, delete. YAML editor with a check before deploying. |
+| Stacks | Create, edit, deploy, update, stop, delete. Visual builder and YAML side by side, with a check before deploying. |
 | Images | Pull, update, delete, clean up unused |
 | Volumes | Size, what uses them, create, delete, clean up unused |
 | Networks | Create, delete, what's connected |
 
 - **Shells and live logs** open in Windows Terminal, like every other PDC console. A log preview shows in the app.
-- **Paste a `docker run` command** and PDC turns it into a stack to review. Any option it can't translate is listed, never dropped silently.
 - **Published ports** are links that open in the browser.
 - **Volumes are never deleted by default.** Removing a stack keeps its data unless you tick the box and confirm.
 - **Secrets:** values that look like passwords are masked in the app, but they're stored as plain text in the stack's files, as with any Compose setup. PDC says so.
+
+### The stack editor
+
+New stacks and existing ones open in the same editor, with three views: **Builder**, **Split** (the default) and **YAML**.
+
+- **The builder** covers each container's name, image, restart rule, ports, storage, settings (environment variables) and what it starts after. Containers are added and removed as tabs.
+- **Both sides stay in step.** Change a field and the YAML updates; change the YAML and the fields update. The selected container is highlighted in the YAML.
+- **The YAML file is the real thing.** The builder changes only the lines it understands. Comments, order and options it has no field for are kept, and it says when a container has extra options in the YAML.
+- **While the YAML has a mistake,** the builder pauses and points to the line, instead of guessing.
+- **Passwords:** settings that look like passwords go in `.env`, and the YAML refers to them by name.
+- **Live checks:** missing image, a port used twice or already taken on the Docker machine.
+- **Paste docker run** is a button, not the starting point. It adds the command to the stack as another container. Any option it can't translate is listed, never dropped silently.
 
 ## To prove first
 
@@ -95,14 +106,15 @@ These decide details of the design, so they're tested on a throwaway VM before a
 1. **Finding the address.** Debian's cloud image has no guest agent (checked in the official package list). The plan is to read the address from the VM's serial output through the PVE API. Fallbacks, in order: a static address, then AlmaLinux, whose cloud image build includes the agent but which Docker doesn't list as supported.
 2. **Growing memory and cores live.** PVE needs NUMA and hotplug turned on, and the guest has to bring the new memory online. If it isn't reliable on Debian 13, bumps restart the VM, with a warning.
 3. **The Docker API over SSH from Windows,** including live streams such as logs and stats.
+4. **Editing YAML without disturbing it,** before the builder in phase 2: change one value in a file with comments and unusual options, and everything else must stay the same.
 
 ## Build order
 
 | Phase | What you get |
 |---|---|
-| 0. Prove it | The three tests above, with results written here |
+| 0. Prove it | Tests 1 to 3 above, with results written here |
 | 1. One-click setup | Setup, basic container list with start, stop, logs and shell, and the resources card with bumps |
-| 2. Stacks | The editor, deploy, update, and `docker run` conversion |
+| 2. Stacks | YAML editor, deploy and update, then the visual builder, then Paste docker run |
 | 3. The rest of Docker | Single containers, images, volumes, networks, clean-up |
 | 4. Fits in everywhere | Ctrl+K, Home's "Needs attention", image update badges, adding an existing Docker machine |
 
