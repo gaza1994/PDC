@@ -14,8 +14,7 @@ public sealed class DockerSession : IDisposable
     private readonly Func<CancellationToken, Task<string?>> _findAddress;
     private readonly Action _save;
     private readonly HttpClient _http;
-    private readonly CancellationTokenSource _stop = new();
-    private Task? _watch;
+    private CancellationTokenSource? _watch;
 
     public DockerClient Client { get; }
     public DockerSsh Ssh => _ssh;
@@ -59,12 +58,23 @@ public sealed class DockerSession : IDisposable
     public async Task<IReadOnlyList<DockerUsage>> WeekAsync(CancellationToken ct = default) =>
         DockerUsage.ParseAll((await _ssh.RunAsync(DockerScripts.ReadUsage, null, TimeSpan.FromSeconds(30), ct: ct)).Output);
 
-    /// <summary>Starts streaming figures until this is disposed.</summary>
-    public void StartWatching() => _watch ??= Task.Run(WatchAsync);
-
-    private async Task WatchAsync()
+    /// <summary>Starts streaming figures. Costs the machine a little, so only while someone is looking.</summary>
+    public void StartWatching()
     {
-        var ct = _stop.Token;
+        if (_watch is not null) return;
+        _watch = new CancellationTokenSource();
+        var ct = _watch.Token;
+        _ = Task.Run(() => WatchAsync(ct), CancellationToken.None);
+    }
+
+    public void StopWatching()
+    {
+        _watch?.Cancel();
+        _watch = null;
+    }
+
+    private async Task WatchAsync(CancellationToken ct)
+    {
         while (!ct.IsCancellationRequested)
         {
             try
@@ -95,7 +105,7 @@ public sealed class DockerSession : IDisposable
 
     public void Dispose()
     {
-        _stop.Cancel();
+        StopWatching();
         _http.Dispose();
     }
 }

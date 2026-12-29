@@ -2,13 +2,16 @@
 
 Everything here is invented: the host, guests, addresses and tasks. It accepts any user name and
 password, answers on https://127.0.0.1:8006 with a self-signed certificate, and pretends every
-change (start, stop, create, ...) worked without changing anything.
+change (start, stop, create, ...) worked without changing anything. The exception is PDC's Docker
+set-up, which makes a pretend VM that lasts until the demo server stops (see demo_docker.py).
 
     python tools/demo-server/demo_server.py            # makes demo-cert.pem / demo-key.pem on first run (needs openssl)
 
 Then run PDC with a separate settings folder so the demo never touches your real connections:
 
     $env:PDC_DATA_DIR = "$env:TEMP\\pdc-demo"; .\\PDC.exe
+
+To try the Docker section too, also set PDC_SSH to the full path of tools/demo-server/demo-ssh.cmd.
 """
 import json
 import math
@@ -19,6 +22,8 @@ import sys
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import demo_docker
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("DEMO_PORT", "8006"))
@@ -103,6 +108,7 @@ def node_cpu():
 STORAGE = [
     {"storage": "local", "type": "dir", "content": "iso,vztmpl,backup,import", "total": 94 * GiB, "used": 38 * GiB, "avail": 56 * GiB, "active": 1, "enabled": 1, "shared": 0},
     {"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir", "total": 830 * GiB, "used": 312 * GiB, "avail": 518 * GiB, "active": 1, "enabled": 1, "shared": 0},
+    {"storage": "bulk", "type": "lvm", "content": "images,rootdir", "total": 1907 * GiB, "used": 240 * GiB, "avail": 1667 * GiB, "active": 1, "enabled": 1, "shared": 0},
     {"storage": "backups", "type": "nfs", "content": "backup", "total": 3600 * GiB, "used": 1420 * GiB, "avail": 2180 * GiB, "active": 1, "enabled": 1, "shared": 1},
 ]
 
@@ -157,7 +163,46 @@ def rrd(kind, vmid, timeframe):
     return pts
 
 
+def docker_vm(vmid):
+    vm = demo_docker.STATE.vm
+    return vm if vm and vm["vmid"] == vmid else None
+
+
+def docker_vm_write(method, path, form):
+    """Creating, changing, starting and deleting the pretend Docker VM. False if this isn't about it."""
+    st = demo_docker.STATE
+    if method == "POST" and path == f"nodes/{NODE}/qemu" and demo_docker.MARK in form.get("description", ""):
+        vm = st.vm = {"vmid": int(form["vmid"]), "cfg": {k: v for k, v in form.items() if k not in ("vmid", "start")}, "status": "stopped", "disk": 3}
+        for key in ("scsi0", "scsi1"):
+            if key in form:
+                store, size = form[key].split(",")[0].split(":", 1)
+                vm["cfg"][key] = f"{store}:vm-{vm['vmid']}-disk-{key[-1]},size={size if size.isdigit() and size != '0' else 3}G"
+    else:
+        parts = path.split("/")
+        vm = docker_vm(int(parts[3])) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
+        if not vm:
+            return False
+        sub = "/".join(parts[4:])
+        if method == "DELETE" and not sub:
+            GUESTS[:] = [g for g in GUESTS if g[0] != vm["vmid"]]
+            st.__init__()
+            return True
+        if sub == "resize":
+            vm["disk"] = int(form["size"].rstrip("G"))
+            vm["cfg"][form["disk"]] = vm["cfg"][form["disk"]].split(",size=")[0] + f",size={form['size']}"
+        elif sub == "config":
+            vm["cfg"].update(form)
+        elif sub.startswith("status/"):
+            vm["status"] = "stopped" if parts[-1] in ("stop", "shutdown") else "running"
+    c = vm["cfg"]
+    GUESTS[:] = [g for g in GUESTS if g[0] != vm["vmid"]] + [
+        (vm["vmid"], "qemu", c["name"], vm["status"], int(c.get("vcpus", 2)), int(c["memory"]) / 1024, vm["disk"], 0.09, 0.7, "", demo_docker.IP, "l26")]
+    return True
+
+
 def guest_config(vmid):
+    if docker_vm(vmid):
+        return {**docker_vm(vmid)["cfg"], "digest": "0" * 40}
     g = guest(vmid)
     vid, kind, name, status, cores, mem, disk, cpu, memshare, tags, ip, os_ = g
     mac = f"BC:24:11:{vid // 256 % 256:02X}:{vid % 256:02X}:5A"
@@ -215,6 +260,12 @@ def handle_get(path, q):
         return [{"id": "backup-nightly", "type": "vzdump", "schedule": "03:00", "storage": "backups", "enabled": 1, "all": 1,
                  "exclude": "9000", "mode": "snapshot", "compress": "zstd", "comment": "Nightly, everything",
                  "prune-backups": "keep-daily=7,keep-weekly=4", "next-run": NOW + 9 * 3600, "notes-template": "{{guestname}}"}]
+    if len(parts) == 2 and parts[0] == "storage":
+        s = next((x for x in STORAGE if x["storage"] == parts[1]), None)
+        if not s:
+            raise KeyError
+        extra = {"local": {"path": "/var/lib/vz"}, "local-lvm": {"vgname": "pve", "thinpool": "data"}, "bulk": {"vgname": "bulk"}}.get(parts[1], {})
+        return {"storage": s["storage"], "type": s["type"], "content": s["content"], **extra}
     if path == "cluster/backup-info/not-backed-up":
         return []
     if path == "nodes":
@@ -275,7 +326,14 @@ def handle_get(path, q):
                         "type": (t or {}).get("type", "demo"), "starttime": (t or {}).get("starttime", NOW)}
             if parts[-1] == "log":
                 return [{"n": 1, "t": "starting (demo server)"}, {"n": 2, "t": "nothing was changed: this is made-up data"}, {"n": 3, "t": "TASK OK"}]
-        if rest in ("hardware/pci", "hardware/usb", "aplinfo", "scan/lvm", "disks/list", "firewall/rules"):
+        if rest == "disks/list":
+            return [{"devpath": "/dev/nvme0n1", "type": "nvme", "model": "Demo NVMe 1TB", "size": 1000204886016, "health": "PASSED", "used": "LVM", "gpt": 1, "wearout": 97},
+                    {"devpath": "/dev/sda", "type": "ssd", "model": "Demo SATA SSD 2TB", "size": 2000398934016, "health": "PASSED", "used": "LVM", "gpt": 1, "wearout": 99}]
+        if rest == "disks/lvm":
+            return {"leaf": 0, "children": [
+                {"name": "pve", "leaf": 0, "size": 998 * GiB, "free": 16 * GiB, "children": [{"name": "/dev/nvme0n1p3", "leaf": 1, "size": 998 * GiB, "free": 16 * GiB}]},
+                {"name": "bulk", "leaf": 0, "size": 1907 * GiB, "free": 1667 * GiB, "children": [{"name": "/dev/sda", "leaf": 1, "size": 1907 * GiB, "free": 1667 * GiB}]}]}
+        if rest in ("hardware/pci", "hardware/usb", "aplinfo", "scan/lvm", "firewall/rules"):
             return []
         if len(parts) >= 4 and parts[2] in ("qemu", "lxc"):
             vmid = int(parts[3])
@@ -354,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
         path, q = self._api_path()
         if path is None:
             return self._send(404, {"data": None})
+        if path.endswith("/vncwebsocket") and self.headers.get("Upgrade", "").lower() == "websocket":
+            return demo_docker.serve_console(self)
         try:
             return self._send(200, {"data": handle_get(path, q)})
         except KeyError:
@@ -372,6 +432,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"data": {"pid": 4242}})
         if path.endswith("spiceproxy"):
             return self._send(501, {"data": None, "message": "SPICE isn't available on the demo server."})
+        if path.endswith("/termproxy"):
+            return self._send(200, {"data": {"port": 5900, "ticket": "DEMO", "user": "root@pam", "upid": upid("vncproxy", path.split("/")[3], int(time.time()))}})
+        if docker_vm_write(self.command, path, {**q, **form}):
+            time.sleep(1)
         kind = path.split("/")[-1]
         return self._send(200, {"data": upid("demo-" + kind, "", int(time.time()))})
 
@@ -389,6 +453,7 @@ def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+    demo_docker.start()
     print(f"Demo PVE API on https://127.0.0.1:{PORT} - sign in with any user name and password. Ctrl+C to stop.", flush=True)
     httpd.serve_forever()
 

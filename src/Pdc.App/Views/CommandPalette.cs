@@ -213,6 +213,7 @@ internal sealed class CommandPalette
         yield return P("\uE80F", "Home", "overview", "home");
         yield return P("\uE7F4", "Guests", "all VMs and containers", "guests");
         yield return P("\uE968", "Hosts", "nodes", "hosts");
+        yield return P("\uF158", "Docker", "containers, and the machine they run on", "docker");
         yield return P("\uE958", "Storage & images", "ISOs, templates, downloads", "images");
         yield return P("\uE74E", "Backups", "backups, restore, jobs", "backups");
         yield return P("\uE9D9", "Activity", "tasks", "activity");

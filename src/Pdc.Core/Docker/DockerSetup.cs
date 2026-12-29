@@ -159,7 +159,7 @@ public sealed class DockerSetup(PveClient client, DockerMachine m, IDockerSetupH
         return form;
     }
 
-    internal static double? SizeGb(string? disk)
+    public static double? SizeGb(string? disk)
     {
         var s = disk?.Split(',').FirstOrDefault(p => p.StartsWith("size=", StringComparison.Ordinal))?[5..];
         if (string.IsNullOrEmpty(s) || !double.TryParse(s[..^1], System.Globalization.CultureInfo.InvariantCulture, out var n)) return null;

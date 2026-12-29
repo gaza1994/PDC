@@ -17,6 +17,7 @@ public sealed partial class MainWindow : Window
     {
         ["home"] = typeof(HomePage),
         ["hosts"] = typeof(HostsPage),
+        ["docker"] = typeof(DockerPage),
         ["images"] = typeof(ImagesPage),
         ["backups"] = typeof(BackupsPage),
         ["datacenter"] = typeof(DatacenterPage),
@@ -94,6 +95,9 @@ public sealed partial class MainWindow : Window
         // Task history and progress, from PDC and anywhere else (web UI, other users, backups).
         _taskTimer.Tick += async (_, _) => await AppState.Current.SyncTasksAsync();
 
+        state.Docker.Changed += () => { if (Sidebar.Visibility == Visibility.Visible) RebuildNav(); };
+        Closed += (_, _) => state.Docker.Disconnect();
+
         AddHotkeys();
         ShowLogin();
     }
@@ -121,6 +125,7 @@ public sealed partial class MainWindow : Window
         _navSignature = "";
         Navigate("home");
         _ = AppState.Current.SyncTasksAsync();
+        _ = AppState.Current.Docker.ConnectAsync();
         _taskTimer.Start();
     }
 
@@ -131,7 +136,7 @@ public sealed partial class MainWindow : Window
     public void OpenGuest(int vmid) => Navigate("guest", vmid);
 
     /// <summary>
-    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), images, backups,
+    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), docker, images, backups,
     /// activity, datacenter or settings. The sidebar follows: Guests opens out on a guest's page,
     /// Hosts on a host's page. For a host, <paramref name="tab"/> picks the tab to open on (e.g. "updates").
     /// </summary>

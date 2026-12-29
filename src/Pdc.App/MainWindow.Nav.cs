@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         var guests = state.Guests.OrderBy(g => g.IsTemplate).ThenBy(g => g.VmId).ToList();
         var running = state.Tasks.Count(t => t.IsRunning && !AppState.IsConsoleTask(t.Type));
         // Only redraw when something the sidebar shows has changed, so it doesn't flicker every refresh.
-        var sig = $"{_navKey}|{_navArg}|{running}|" +
+        var sig = $"{_navKey}|{_navArg}|{running}|{DockerCount()}|" +
                   string.Join(",", guests.Select(g => $"{g.VmId}:{g.Name}:{g.Status}:{g.Lock}:{g.Node}:{state.RunningTaskFor(g.VmId) is not null}")) + "|" +
                   string.Join(",", state.Nodes.Select(n => $"{n.Name}:{n.Status}:{(int)(n.Cpu * 100)}:{(int)Fmt.Percent(n.Mem, n.MaxMem)}"));
         if (sig == _navSignature) return;
@@ -52,6 +52,7 @@ public sealed partial class MainWindow
             Group(state.Nodes.OrderBy(n => n.Name).Select(NodeItem));
         }
 
+        Item("docker", "\uF158", "Docker", count: DockerCount());
         Item("images", "\uE958", "Storage & images");
         Item("backups", "\uE74E", "Backups");
         Item("activity", "\uE9D9", "Activity", count: running > 0 ? $"{running} running" : null);
@@ -79,6 +80,13 @@ public sealed partial class MainWindow
             row.Children.Add(load);
             NodeStatusPanel.Children.Add(row);
         }
+    }
+
+    /// <summary>Beside Docker: running containers, or that setup is going on.</summary>
+    private static string? DockerCount()
+    {
+        var d = AppState.Current.Docker;
+        return d.SettingUp ? "setting up" : d.Session is null ? null : d.Containers.Count(c => c.IsRunning).ToString();
     }
 
     private void Group(IEnumerable<FrameworkElement> items)

@@ -83,9 +83,6 @@ public sealed class DockerSsh(DockerMachine machine, string sshExe, string? dire
 
     public void Forget() => DeleteDir(Dir);
 
-    /// <summary>Removes key files left by a run that ended badly.</summary>
-    public static void ForgetAll() => DeleteDir(Path.Combine(PdcPaths.DataDir, "docker"));
-
     private static void DeleteDir(string dir)
     {
         try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
