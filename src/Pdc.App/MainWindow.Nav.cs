@@ -116,6 +116,8 @@ public sealed partial class MainWindow
         else { dot.Stroke = Res("PdcStoppedBrush"); dot.StrokeThickness = 1; }
         grid.Children.Add(dot);
         var text = new TextBlock { Text = label ?? name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = key == "stack" ? FontWeights.SemiBold : FontWeights.Normal };
+        // A service's container can be called something else.
+        if (label is not null && label != name) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $" ({name})", FontSize = 12, Foreground = Res("PdcTextSecondaryBrush") });
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         var n = new TextBlock { Text = count, FontSize = 11, FontFamily = (FontFamily)Application.Current.Resources["PdcMonoFont"], Foreground = Res("PdcTextSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
