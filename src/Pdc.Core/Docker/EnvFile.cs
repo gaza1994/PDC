@@ -11,6 +11,24 @@ public sealed partial class EnvFile(string text)
 
     public string? Get(string name) => Text.Split('\n').Select(l => Line().Match(l)).Where(m => m.Success && m.Groups[1].Value == name).Select(m => Unquote(m.Groups[2].Value)).LastOrDefault();
 
+    public static bool IsName(string name) => Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$");
+
+    /// <summary>Every value, in the file's order. For a name that's there twice, the one that counts.</summary>
+    public IReadOnlyList<(string Name, string Value)> Values =>
+        Text.Split('\n').Select(l => Line().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct().Select(n => (n, Get(n)!)).ToList();
+
+    public EnvFile Rename(string name, string to) => new(string.Join('\n', Text.Split('\n').Select(l =>
+        Line().Match(l) is { Success: true } m && m.Groups[1].Value == name ? l[..m.Groups[1].Index] + to + l[(m.Groups[1].Index + name.Length)..] : l)));
+
+    /// <summary>Adds another file's values to this one. Names that are in both take the new value.</summary>
+    public EnvFile Merge(EnvFile other)
+    {
+        if (Text.Trim().Length == 0) return new(other.Text.TrimEnd('\n') + "\n");
+        var e = this;
+        foreach (var (n, v) in other.Values) e = e.Set(n, v);
+        return e;
+    }
+
     public EnvFile Set(string name, string value)
     {
         var lines = Text.Split('\n').ToList();
@@ -73,6 +91,25 @@ public sealed partial record StackFiles(ComposeFile Compose, EnvFile Env)
             return new(Compose.SetSetting(service, index, name, $"${{{n}}}"), Env.Set(n, value));
         }
         return this with { Compose = Compose.SetSetting(service, index, name, value) };
+    }
+
+    /// <summary>
+    /// Values in .env that no container gets. Compose only reads .env to fill in ${NAME} in the
+    /// compose file; it doesn't hand the values to the containers by itself.
+    /// </summary>
+    public IReadOnlyList<string> Unused()
+    {
+        var text = Regex.Replace(Compose.Text, @"(?m)(^|\s)#.*$", "");
+        if (Regex.IsMatch(text, @"env_file:[^\n]*\.env\b|env_file:\s*\n(\s*-[^\n]*\n)*?\s*-[^\n]*\.env\b")) return [];
+        var used = Mentions(text);
+        return Env.Values.Select(v => v.Name).Where(n => !used.Contains(n) && !n.StartsWith("COMPOSE_", StringComparison.Ordinal) && !n.StartsWith("DOCKER_", StringComparison.Ordinal)).ToList();
+    }
+
+    /// <summary>Passes a value from .env to a container, under the same name. Replaces a setting of that name.</summary>
+    public StackFiles Give(string service, string name)
+    {
+        var has = Compose.Services.First(s => s.Name == service).Settings.ToList().FindIndex(r => r.A == name);
+        return this with { Compose = Compose.SetSetting(service, has, name, $"${{{name}}}") };
     }
 
     /// <summary>Removes a setting, and its password from .env when nothing else uses it.</summary>

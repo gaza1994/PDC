@@ -96,6 +96,28 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
     /// saved if the check fails. hash: from when the files were opened; null for a new stack.
     /// </summary>
     /// <param name="replaces">A container this stack takes over from. It's put back if the stack doesn't start.</param>
+    /// <summary>
+    /// Removes containers whose service has gone from the file, before "up" runs. Compose may make the
+    /// new ones first, and then a renamed service can't have its container's name or port. The images are
+    /// fetched beforehand, so a failed download leaves the old container running.
+    /// </summary>
+    private static string ClearRenamed(DockerStack s)
+    {
+        const string service = "'{{index .Config.Labels \"com.docker.compose.service\"}}'";
+        return $"""
+            want=$({Compose(s)} --profile '*' config --services) || exit 1
+            gone=
+            for c in $(docker ps -aq --filter label=com.docker.compose.project={Q(s.Name)} --filter label=com.docker.compose.oneoff=False); do
+              n=$(docker inspect -f {service} $c)
+              printf '%s\n' "$want" | grep -qxF -- "$n" || gone="$gone $c"
+            done
+            if [ -n "$gone" ]; then
+              {Compose(s)} pull --ignore-buildable --policy missing || exit 1
+              docker stop $gone > /dev/null; docker rm $gone > /dev/null || exit 1
+            fi
+            """;
+    }
+
     public async Task DeployAsync(DockerStack s, string compose, string env, string? hash, Action<string>? onLine = null, string? replaces = null, CancellationToken ct = default)
     {
         var check = hash is null
@@ -127,6 +149,7 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
             if [ -s .pdc-env ] || [ -e .env ]; then cat .pdc-env > .env && chmod 600 .env || exit 1; fi
             cat .pdc-compose.yaml > {{Q(s.File)}} || exit 1
             echo "Saved."
+            {{(hash is null ? "true" : ClearRenamed(s))}}
             {{start}}
             """, TimeSpan.FromMinutes(20), onLine, ct);
         if (r.Code == ChangedMeanwhile) throw new StackChangedException();
@@ -140,8 +163,8 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         var command = action switch
         {
             // "up" also makes containers that were deleted, which "start" can't.
-            "start" when s.File.Length > 0 => $"{c} up -d",
-            "update" when s.File.Length > 0 => $"{c} pull --ignore-buildable && {c} up -d --remove-orphans",
+            "start" when s.File.Length > 0 => $"{ClearRenamed(s)}\n{c} up -d",
+            "update" when s.File.Length > 0 => $"{ClearRenamed(s)}\n{c} pull --ignore-buildable && {c} up -d --remove-orphans",
             "start" or "stop" or "restart" => $"{c} {action}",
             _ => throw new ArgumentException(action),
         };
@@ -173,6 +196,8 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         var lines = (r.Output + "\n" + r.Error).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => !l.StartsWith("time=", StringComparison.Ordinal) || l.Contains("level=error") || l.Contains("level=fatal")).ToList();
         var bad = lines.Where(l => Regex.IsMatch(l, "error|failed|invalid|denied|not found|unable|undefined|conflict|back as it was", RegexOptions.IgnoreCase)).TakeLast(3).ToList();
+        // Compose says the same thing twice, once with the container's name in front.
+        bad = bad.Where((l, i) => !bad.Where((o, j) => j != i && (l.Length > o.Length || (l == o && j < i))).Any(o => l.EndsWith(o, StringComparison.Ordinal))).ToList();
         var text = string.Join("\n", bad.Count > 0 ? bad : lines.TakeLast(2));
         return text.Length == 0 ? r.Last : Regex.Replace(text, @"\S*/\.pdc-compose\.yaml", "the compose file");
     }

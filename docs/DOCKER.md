@@ -198,10 +198,18 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - Test 4 passed: awkward files keep their comments, layout and unknown options. Thousands of half-typed files are read without an unexpected error.
 - On screen, against the demo: every tab of both pages, a port clash and the failed deploy it causes, a bad name, broken YAML, **Paste docker run**, a new stack, swapping a container for a stack, a stack with passwords, and removing a stack with its data.
 
+**Tried on a real host**
+- Pasting a `docker run` command, deploying, logs, and changing a port and deploying again.
+- Renaming a service failed: compose made the new container before removing the old one, and both had the same `container_name`. PDC now removes containers whose service has gone from the file before it runs `up`, once the images are there. Not tried on a real host since.
+
+**Added after that**
+- `.env` as rows, with paste and import. It says which values no container gets, because compose only uses `.env` to fill in `${NAME}`, and can pass them on.
+- Suggestions while typing YAML (`ComposeHints`), also on Ctrl+Space.
+
 **Still to be seen on a real host**
-- All of it, mainly deploying, updating and removing with the real `docker compose`, and putting the old container back when a swap fails.
+- Renaming a service, updating, removing, and putting the old container back when a swap fails.
 - That following a log leaves nothing running on the VM when PDC is killed.
-- Tab and Enter in the YAML box.
+- Tab, Enter and the arrow keys in the YAML box, with and without suggestions showing.
 
 **Left for later**
 - Changing a container that isn't in a stack without making it one (phase 3).

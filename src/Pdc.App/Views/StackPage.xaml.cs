@@ -63,7 +63,7 @@ public sealed partial class StackPage : Page
             (_editor, _mounts, _mountsFor) = (null, [], "");
             StopLog();
             _shell = IsNew ? new DockerShell(Body, "New stack", _ => { })
-                : new DockerShell(Body, name, t => { _tab = t; Update(); }, ("summary", "Summary"), ("compose", "Compose"), ("logs", "Logs"));
+                : new DockerShell(Body, name, t => { _tab = t; _shown = ""; Update(); }, ("summary", "Summary"), ("compose", "Compose"), ("logs", "Logs"));
         }
         // Sent here to change one container.
         if (Docker.OpenAt is { } at)

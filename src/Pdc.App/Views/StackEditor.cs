@@ -13,7 +13,7 @@ namespace Pdc.App.Views;
 /// The stack editor: a form on the left, the files on the right, each following the other. The files
 /// are the real thing; the form changes only the lines it understands.
 /// </summary>
-internal sealed class StackEditor
+internal sealed partial class StackEditor
 {
     private static string s_view = "split";
 
@@ -52,7 +52,7 @@ internal sealed class StackEditor
         _typed = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _typed.Interval = TimeSpan.FromMilliseconds(300);
         _typed.IsRepeating = false;
-        _typed.Tick += (_, _) => Safely(ReadFiles);
+        _typed.Tick += (_, _) => Safely(Typed);
 
         foreach (var (key, label) in new[] { ("builder", "Builder"), ("split", "Split"), ("yaml", "YAML") })
         {
@@ -81,20 +81,17 @@ internal sealed class StackEditor
         _envPane = new Grid { MinHeight = 380, Visibility = Visibility.Collapsed, RowSpacing = 4 };
         _envPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _envPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var plain = Ui.Label("Passwords live here instead of in the compose file. On the Docker machine this file is plain text, readable only by PDC's user there and by root.", 12);
-        plain.Margin = new Thickness(14, 10, 14, 0);
-        _envPane.Children.Add(plain);
-        Grid.SetRow(_env, 1);
-        _envPane.Children.Add(_env);
+        BuildEnvPane();
         var files = new Border { Padding = new Thickness(10, 8, 10, 8), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(0, 0, 0, 1), Child = Buttons(_yamlTab, _envTab) };
         _source = new Border { Style = Ui.Style("PdcCard"), Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top, Child = Stacked(0, files, _yamlScroll, _envPane) };
         _yamlTab.Click += (_, _) => File(env: false);
         _envTab.Click += (_, _) => File(env: true);
         File(env: false);
 
-        _yaml.TextChanged += (_, _) => { if (Ui.Lines(_yaml.Text) != _yamlShown) { Numbers(); _typed.Start(); } };
-        _env.TextChanged += (_, _) => { if (Ui.Lines(_env.Text) != _envShown) _typed.Start(); };
+        _yaml.TextChanged += (_, _) => { if (Ui.Lines(_yaml.Text) != _yamlShown) { Numbers(); Soon(); } };
+        _env.TextChanged += (_, _) => { if (Ui.Lines(_env.Text) != _envShown) Soon(); };
         _yaml.PreviewKeyDown += Keys;
+        StartHints(sheet);
         _yaml.SizeChanged += (_, _) => Mark(false);
 
         _side.Children.Add(_source);
@@ -148,8 +145,32 @@ internal sealed class StackEditor
     {
         var yaml = _d.Broken ?? _d.Files.Compose.Text;
         if (yaml != _yamlShown) { _yamlShown = yaml; _yaml.Text = yaml; Numbers(); }
-        if (_d.Files.Env.Text != _envShown) { _envShown = _d.Files.Env.Text; _env.Text = _envShown; }
+        if (_d.Files.Env.Text != _envShown) { _envShown = _d.Files.Env.Text; _env.Text = _envShown; EnvRows(); }
         Mark(true);
+    }
+
+    private bool _waited;
+
+    private void Soon()
+    {
+        _waited = false;
+        _typed.Interval = TimeSpan.FromMilliseconds(300);
+        _typed.Start();
+    }
+
+    /// <summary>Half a word is a mistake too, so a new one is only pointed out after a longer pause.</summary>
+    private void Typed()
+    {
+        if (!_waited && _d.Broken is null)
+            try { ComposeFile.Parse(Ui.Lines(_yaml.Text)); }
+            catch (ComposeException)
+            {
+                _waited = true;
+                _typed.Interval = TimeSpan.FromMilliseconds(1300);
+                _typed.Start();
+                return;
+            }
+        ReadFiles();
     }
 
     /// <summary>Typing in a file: the form follows, or waits while the file has a mistake.</summary>
@@ -164,6 +185,7 @@ internal sealed class StackEditor
         }
         catch (ComposeException) { _d.Broken = _yamlShown; }
         Form();
+        EnvRows();
         Mark(false);
         Problems();
         Edited?.Invoke();
@@ -206,6 +228,7 @@ internal sealed class StackEditor
     /// <summary>Tab gives two spaces, and Enter keeps the indentation.</summary>
     private void Keys(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
+        if (HintKey(e.Key)) { e.Handled = true; return; }
         string? put = null;
         if (e.Key == Windows.System.VirtualKey.Tab) put = "  ";
         else if (e.Key == Windows.System.VirtualKey.Enter)
@@ -251,7 +274,9 @@ internal sealed class StackEditor
     {
         try
         {
+            var before = _d.Files.Compose.Text;
             _d.Files = edit(_d.Files);
+            if (_d.Files.Compose.Text != before) EnvUse();
             _wrong.Remove(error);
             error.Visibility = Visibility.Collapsed;
             ShowFiles();
