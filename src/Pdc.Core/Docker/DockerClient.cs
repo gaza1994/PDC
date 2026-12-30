@@ -17,6 +17,10 @@ public sealed record DockerContainer(string Id, string Name, string Image, strin
     public string Service { get; init; } = "";
     public string StackFolder { get; init; } = "";
     public string StackFile { get; init; } = "";
+    /// <summary>The image it was made from, the volumes it keeps data in, and the networks it's on.</summary>
+    public string ImageId { get; init; } = "";
+    public IReadOnlyList<string> Volumes { get; init; } = [];
+    public IReadOnlyList<string> Networks { get; init; } = [];
     public bool IsRunning => State is "running";
     /// <summary>Docker's wording for a container that ended with an error, e.g. "Exited (1) 2 hours ago".</summary>
     public bool Failed => State is "dead" or "restarting" || (State == "exited" && !Status.StartsWith("Exited (0)", StringComparison.Ordinal)
@@ -28,13 +32,14 @@ public sealed record DockerContainer(string Id, string Name, string Image, strin
 public sealed record DockerFigures(DockerUsage Machine, IReadOnlyDictionary<string, (double CpuPercent, long Memory)> Containers);
 
 /// <summary>The Docker Engine API, over whatever HttpClient it's given.</summary>
-public sealed class DockerClient(HttpClient http)
+public sealed partial class DockerClient(HttpClient http)
 {
-    private async Task<string> SendAsync(HttpMethod method, string path, CancellationToken ct)
+    private async Task<string> SendAsync(HttpMethod method, string path, CancellationToken ct, System.Text.Json.Nodes.JsonNode? what = null, TimeSpan? patience = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(60));
+        limit.CancelAfter(patience ?? TimeSpan.FromSeconds(60));
         using var req = new HttpRequestMessage(method, path);
+        if (what is not null) req.Content = new StringContent(what.ToJsonString(), Encoding.UTF8, "application/json");
         using var r = await http.SendAsync(req, limit.Token);
         var body = await r.Content.ReadAsStringAsync(limit.Token);
         // 304: already in the state you asked for.
@@ -71,7 +76,9 @@ public sealed class DockerClient(HttpClient http)
         var name = e.TryGetProperty("Names", out var n) && n.ValueKind == JsonValueKind.Array && n.GetArrayLength() > 0 ? n[0].GetString()!.TrimStart('/') : S("Id")[..12];
         // IPv4 and IPv6 are listed separately.
         return new DockerContainer(S("Id"), name, S("Image"), S("State"), S("Status"), Label("project"), ports.Distinct().OrderBy(p => p.Public).ToList())
-            { Service = Label("service"), StackFolder = Label("project.working_dir"), StackFile = Label("project.config_files") };
+            { Service = Label("service"), StackFolder = Label("project.working_dir"), StackFile = Label("project.config_files"), ImageId = S("ImageID"),
+              Volumes = e.TryGetProperty("Mounts", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().Where(m => m.GetProperty("Type").GetString() == "volume" && m.TryGetProperty("Name", out _)).Select(m => m.GetProperty("Name").GetString() ?? "").ToList() : [],
+              Networks = e.TryGetProperty("NetworkSettings", out var ns) && ns.TryGetProperty("Networks", out var nets) && nets.ValueKind == JsonValueKind.Object ? nets.EnumerateObject().Select(n => n.Name).ToList() : [] };
     }
 
     /// <summary>Everything about one container.</summary>

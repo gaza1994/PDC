@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is built and checked against the demo, but not tried on a real host yet. See [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is built and checked against the demo, but not tried on a real host yet. See [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 
@@ -208,15 +208,28 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - Suggestions while typing YAML (`ComposeHints`), also on Ctrl+Space.
 
 **Still to be seen on a real host**
-- Updating, removing, and putting the old container back when a swap fails.
+- Putting the old container back when a swap fails.
 - That following a log leaves nothing running on the VM when PDC is killed.
-- Tab, Enter and the arrow keys in the YAML box, with and without suggestions showing.
 
 **Left for later**
-- Changing a container that isn't in a stack without making it one (phase 3).
 - Saying by itself when an image has an update (phase 4). **Update** fetches whatever is newer when pressed.
 
-**Next:** try phase 2 on a real host, then phase 3.
+## Where phase 3 stands
+
+**Built**
+- Core: `DockerThings` (images, volumes, networks), `DockerJobs` (downloading and starting, left to the machine's own docker), `ContainerForm` (a single container's settings, to and from Docker), and swapping a container for a changed one.
+- App: Images, Volumes and Networks tabs (`DockerPage.Things`), and one form for a new container or a change to one (`ContainerDialog`), which can be filled in from a `docker run` command.
+- A swap makes the new container first, stops the old one, starts the new one and watches it for a few seconds. The old one is deleted last, and started again if anything fails. Settings the form doesn't show are kept.
+- Updating an image fetches it, then moves over the containers on the older version: single ones by a swap, and running stacks with `up`.
+- Volumes are only cleaned up by ticking them, and nothing is ticked to begin with.
+
+**Checked on screen, against the demo**
+- Cleaning up images, the volume clean-up box, a new network, a new container, a port that's taken, **Paste docker run**, changing and renaming a container, a change that fails, and updating an image used by a single container and by a stack.
+
+**Still to be seen on a real host**
+- All of phase 3. The demo stands in for Docker, so a swap hasn't met the real one yet.
+
+**Next:** try phase 3 on a real host, then phase 4.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.

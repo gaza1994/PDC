@@ -28,6 +28,17 @@ public static partial class DockerRun
 
     [GeneratedRegex(@"\$\((?:pwd|PWD)\)|\$\{PWD\}|\$PWD|%cd%")] private static partial Regex Here();
 
+    /// <summary>The other way round: the options that give a key this value. Null for one that takes no value.</summary>
+    internal static IEnumerable<(string Option, string? Value)> Options(string key, object value)
+    {
+        string Long(Dictionary<string, string> d) => d.Where(o => o.Value == key).Select(o => o.Key).OrderByDescending(o => o.StartsWith("--", StringComparison.Ordinal)).First();
+        if (value is List<(string A, string B)> pairs) return pairs.Select(p => ("--label", (string?)$"{p.A}={p.B}"));
+        if (value is List<string> list) return list.Select(v => (key == "networks" ? "--network" : Long(Many), (string?)v));
+        var one = (string)value;
+        if (Switches.ContainsValue(key)) return one == "true" ? [(Long(Switches), null)] : [];
+        return [(key == "gpus" ? "--gpus" : Long(One), one)];
+    }
+
     /// <returns>The container, and what couldn't be translated.</returns>
     public static (ComposeDraft Draft, IReadOnlyList<string> Missed) Parse(string command)
     {

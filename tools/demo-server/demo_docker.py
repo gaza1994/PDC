@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import socket
 import sys
 import threading
@@ -25,11 +26,15 @@ MARK = "PDC Docker machine"
 IP = "192.168.1.45"
 
 
+def image_id(ref, turn=0):
+    return "sha256:" + hashlib.sha256(f"{ref}{turn}".encode()).hexdigest()
+
+
 def container(cid, name, image, state, status, stack="", ports=(), cpu=0.0, mem=0, service=""):
     labels = {"com.docker.compose.project": stack, "com.docker.compose.service": service or name, "com.docker.compose.project.working_dir": f"/opt/stacks/{stack}",
               "com.docker.compose.project.config_files": f"/opt/stacks/{stack}/compose.yaml"} if stack else {}
     return {"Id": hashlib.sha256(f"{name}{cid}".encode()).hexdigest(), "Names": ["/" + name], "Image": image, "State": state, "Status": status,
-            "Labels": labels, "cpu": cpu, "mem": mem,
+            "Labels": labels, "cpu": cpu, "mem": mem, "ref": image, "raw": None, "ImageID": image_id(image),
             "Ports": [{"IP": "0.0.0.0", "PrivatePort": a, "PublicPort": b, "Type": "tcp"} for a, b in ports]}
 
 
@@ -160,6 +165,11 @@ class State:
         self.vm = None  # {"vmid", "cfg", "status", "booted"}
         self.installed = 0.0
         self.containers = []
+        self.images = {r: {"id": image_id(r), "size": z} for r, z in (("jellyfin/jellyfin:latest", 1_100_000_000), ("lscr.io/linuxserver/sonarr:latest", 210_000_000), ("ghcr.io/immich-app/immich-server:release", 1_600_000_000),
+                       ("postgres:16", 430_000_000), ("ghcr.io/immich-app/immich-machine-learning:release", 1_300_000_000), ("louislam/uptime-kuma:1", 440_000_000), ("corentinth/it-tools:latest", 60_000_000), ("nextcloud:29", 1_300_000_000), ("mariadb:11", 400_000_000))}
+        self.old = []  # [id, name, size] of versions whose name has moved on
+        self.volumes = {**{v: v.split("_")[0] if "_" in v else "" for v in SIZES}, "old-notes": "", "7f" * 32: ""}
+        self.nets = {"bridge": "172.17.0.0/16", "host": "", "none": "", "media_default": "172.18.0.0/16", "photos_default": "172.19.0.0/16", "tests_default": "172.20.0.0/16"}
         self.fail = os.environ.get("DEMO_FAIL", "")
         if os.environ.get("DEMO_DOCKER") == "ready":
             self.vm = {"vmid": 105, "status": "running", "disk": 40, "cfg": {"name": "docker", "description": MARK, "memory": "4096", "vcpus": "2", "cores": "4", "scsi0": "local-lvm:vm-105-disk-0,size=40G"}}
@@ -170,6 +180,19 @@ class State:
         if self.installed and time.time() - self.installed > 45 and not self.containers:
             self.containers = [dict(c) for c in EXAMPLES]
         return self.containers
+
+    def pull(self, ref):
+        """The first pull of an image that's there finds a newer one; after that it's up to date."""
+        i = self.images.get(ref)
+        if not i:
+            self.images[ref] = {"id": image_id(ref), "size": 187_000_000}
+            return "Downloaded newer image for " + ref
+        new = image_id(ref, 1)
+        if i["id"] == new or ref.startswith("postgres"):
+            return "Image is up to date for " + ref
+        self.old.append([i["id"], ref.split(":")[0], i["size"]])
+        i["id"] = new
+        return "Downloaded newer image for " + ref
 
     def cores(self):
         return int(self.vm["cfg"].get("vcpus", 2)) if self.vm else 2
@@ -260,15 +283,26 @@ class Engine(BaseHTTPRequestHandler):
         if path == "version":
             return self._send(200, {"Version": "29.0.0", "ApiVersion": "1.52"})
         if path == "containers/json":
-            return self._send(200, [{k: v for k, v in c.items() if k not in ("cpu", "mem")} for c in STATE.list()])
+            return self._send(200, [listed(c) for c in STATE.list()])
+        if path == "images/json":
+            now = int(time.time()) - 40 * 86400
+            return self._send(200, [{"Id": i["id"], "RepoTags": [r], "RepoDigests": [], "Size": i["size"], "Created": now} for r, i in STATE.images.items()]
+                              + [{"Id": a, "RepoTags": [], "RepoDigests": [n + "@sha256:0"], "Size": z, "Created": now - 9 * 86400} for a, n, z in STATE.old])
+        if path == "volumes":
+            return self._send(200, {"Volumes": [{"Name": v, "Driver": "local", "CreatedAt": "2026-11-02T10:00:00Z", "Labels": {"com.docker.compose.project": s} if s else {}} for v, s in STATE.volumes.items()]})
+        if path == "networks":
+            return self._send(200, [{"Id": "net-" + n, "Name": n, "Driver": "bridge" if n not in ("host", "none") else n, "Internal": False, "IPAM": {"Config": [{"Subnet": s}] if s else []},
+                                     "Labels": {"com.docker.compose.project": n[:-8]} if n.endswith("_default") else {}} for n, s in STATE.nets.items()])
         p = path.split("/")
         if path == "system/df":
             time.sleep(1)
-            return self._send(200, {"Volumes": [{"Name": k, "UsageData": {"Size": v, "RefCount": 1}} for k, v in SIZES.items()]})
+            return self._send(200, {"Volumes": [{"Name": k, "UsageData": {"Size": v, "RefCount": 1}} for k, v in SIZES.items() if k in STATE.volumes]})
         if path == "demo/files":
             return self._send(200, STATE.files if STATE.list() or STATE.made > 100 else {})
         if p[0] == "images":
-            return self._send(200, {"Config": {"Env": ["PATH=/usr/local/bin:/usr/bin:/bin"], "Cmd": ["start"], "Entrypoint": None, "Labels": {}}})
+            ref = "/".join(p[1:-1])
+            iid = STATE.images[ref]["id"] if ref in STATE.images else ref
+            return self._send(200, {"Id": iid, "Config": {"Env": ["PATH=/usr/local/bin:/usr/bin:/bin"], "Cmd": ["start"], "Entrypoint": None, "Labels": {}}})
         if len(p) == 3 and p[0] == "containers":
             c = self._find(p[1])
             if not c:
@@ -286,11 +320,42 @@ class Engine(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/demo/stack":
             return self._send(200, stack(json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-        p = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
+        url = urllib.parse.urlsplit(self.path)
+        ask_for = urllib.parse.parse_qs(url.query)
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n)) if n else {}
+        p = url.path.strip("/").split("/")
+        if self.path == "/demo/job":
+            return self._send(200, job(body))
+        if p == ["volumes", "create"]:
+            STATE.volumes[body["Name"]] = ""
+            return self._send(201, {"Name": body["Name"]})
+        if p == ["networks", "create"]:
+            STATE.nets[body["Name"]] = ((body.get("IPAM") or {}).get("Config") or [{"Subnet": "172.21.0.0/16"}])[0]["Subnet"]
+            return self._send(201, {"Id": "net-" + body["Name"]})
+        if p == ["images", "prune"]:
+            used = {c["ImageID"] for c in STATE.list()}
+            gone = [i["size"] for i in STATE.images.values() if i["id"] not in used] + [z for a, _, z in STATE.old if a not in used]
+            STATE.images = {r: i for r, i in STATE.images.items() if i["id"] in used}
+            STATE.old = [o for o in STATE.old if o[0] in used]
+            time.sleep(1)
+            return self._send(200, {"ImagesDeleted": None, "SpaceReclaimed": sum(gone)})
+        if p == ["containers", "create"]:
+            if body["Image"] not in STATE.images:
+                return self._send(404, {"message": "No such image: " + body["Image"]})
+            return self._send(201, {"Id": make(ask_for["name"][0], body)["Id"]})
         c = self._find(p[1]) if len(p) == 3 else None
         if not c:
             return self._send(404, {"message": "No such container"})
+        if p[2] == "rename":
+            c["Names"] = ["/" + ask_for["name"][0]]
+            return self._send(204)
         time.sleep(1)
+        if p[2] == "start" and (clash := port_clash(c)):
+            return self._send(500, {"message": f"driver failed: Bind for 0.0.0.0:{clash} failed: port is already allocated"})
+        if p[2] == "start" and "FAIL=1" in ((c["raw"] or {}).get("Env") or []):
+            c.update(State="exited", Status="Exited (1) 1 second ago")
+            return self._send(204)
         if p[2] == "stop":
             c.update(State="exited", Status="Exited (0) 1 second ago")
         else:
@@ -298,24 +363,111 @@ class Engine(BaseHTTPRequestHandler):
         return self._send(204)
 
     def do_DELETE(self):
-        c = self._find(urllib.parse.urlsplit(self.path).path.strip("/").split("/")[1])
+        p = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).strip("/").split("/")
+        if p[0] == "images":
+            ref = "/".join(p[1:])
+            STATE.old = [o for o in STATE.old if o[0] != ref]
+            STATE.images.pop(ref, None)
+            return self._send(200, [])
+        if p[0] in ("volumes", "networks"):
+            where = STATE.volumes if p[0] == "volumes" else STATE.nets
+            where.pop(p[1].removeprefix("net-"), None)
+            return self._send(204)
+        c = self._find(p[1])
         if c:
             STATE.containers.remove(c)
         return self._send(204 if c else 404, None if c else {"message": "No such container"})
 
 
+def port_clash(c):
+    taken = {p["PublicPort"] for o in STATE.list() if o is not c and o["State"] == "running" for p in o["Ports"]}
+    return next((p["PublicPort"] for p in c["Ports"] if p["PublicPort"] in taken), None)
+
+
+def mounts_of(c):
+    """(kind, name, target, writable) for each place it keeps files."""
+    if not c["raw"]:
+        return MORE.get(c["Names"][0][1:], ([], [], 0))[1]
+    binds = [b.split(":") for b in c["raw"]["HostConfig"].get("Binds") or []]
+    return [("bind" if b[0].startswith("/") else "volume", b[0], b[1], len(b) < 3 or "ro" not in b[2]) for b in binds]
+
+
+def net_of(c):
+    if c["raw"]:
+        mode = c["raw"]["HostConfig"].get("NetworkMode") or "bridge"
+        return "bridge" if mode == "default" else mode
+    return (c["Labels"]["com.docker.compose.project"] + "_default") if c["Labels"] else "bridge"
+
+
+def listed(c):
+    moved = STATE.images.get(c["ref"], {}).get("id") != c["ImageID"]
+    return {**{k: v for k, v in c.items() if k not in ("cpu", "mem", "ref", "raw")}, "Image": c["ImageID"] if moved else c["ref"],
+            "Mounts": [{"Type": k, "Name": n} if k == "volume" else {"Type": k} for k, n, _, _ in mounts_of(c)], "NetworkSettings": {"Networks": {net_of(c): {}}}}
+
+
+def make(name, raw):
+    """A container from what Docker's create call was sent."""
+    STATE.made += 1
+    ports = [(int(k.split("/")[0]), int(b["HostPort"] or 32768 + STATE.made)) for k, l in (raw["HostConfig"].get("PortBindings") or {}).items() for b in l]
+    c = container(STATE.made * 10, name, raw["Image"], "created", "Created", "", ports, 0.5, 120)
+    c.update(raw=raw, ImageID=STATE.images[raw["Image"]]["id"])
+    for b in raw["HostConfig"].get("Binds") or []:
+        if not b.startswith("/"):
+            STATE.volumes.setdefault(b.split(":")[0], "")
+    STATE.list()
+    STATE.containers.append(c)
+    return c
+
+
+def job(q):
+    """docker pull, and docker create then start."""
+    ref = q["image"] if ":" in q["image"].split("/")[-1] else q["image"] + ":latest"
+    if "missing" in ref:
+        return {"lines": [f"Error response from daemon: pull access denied for {ref}, repository does not exist"], "code": 1}
+    lines = [f"Pulling from {ref.split(':')[0]}", "4f4fb700ef54: Pull complete", "Status: " + STATE.pull(ref)] if not q["args"] or ref not in STATE.images else []
+    if q["args"]:
+        a, raw, name = q["args"], {"Image": ref, "Env": [], "HostConfig": {"Binds": [], "PortBindings": {}, "NetworkMode": "bridge"}}, f"happy_demo{STATE.made}"
+        i = 0
+        while i < len(a) and a[i].startswith("--"):
+            k, v = a[i], a[i + 1]
+            i += 2
+            if k == "--name":
+                name = v
+            elif k == "--env":
+                raw["Env"].append(v)
+            elif k == "--volume":
+                raw["HostConfig"]["Binds"].append(v)
+            elif k == "--network":
+                raw["HostConfig"]["NetworkMode"] = v
+            elif k == "--restart":
+                raw["HostConfig"]["RestartPolicy"] = {"Name": v}
+            elif k == "--publish":
+                out, inside = v.rsplit(":", 1) if ":" in v else ("", v)
+                raw["HostConfig"]["PortBindings"][inside if "/" in inside else inside + "/tcp"] = [{"HostIp": "", "HostPort": out}]
+        c = make(name, raw)
+        if clash := port_clash(c):
+            STATE.containers.remove(c)
+            return {"lines": lines + [f"Error response from daemon: Bind for 0.0.0.0:{clash} failed: port is already allocated"], "code": 1}
+        c.update(State="running", Status="Up 1 second")
+        lines.append("Started.")
+    return {"lines": lines, "code": 0}
+
+
 def inspect(c):
     name = c["Names"][0][1:]
-    env, mounts, code = MORE.get(name, ([], [], 0))
+    env, _, code = MORE.get(name, ([], [], 0))
+    mounts, raw, code = mounts_of(c), c["raw"], 1 if c["Status"].startswith("Exited (1)") else code
+    if raw:
+        env = [e for e in raw.get("Env") or []]
     up = c["State"] == "running"
-    return {"Id": c["Id"], "Name": "/" + name, "Image": "sha256:demo", "Created": "2026-12-20T09:30:00Z",
-            "State": {"StartedAt": "2026-12-28T08:00:00Z", "FinishedAt": "0001-01-01T00:00:00Z" if up else "2026-12-30T06:12:00Z", "ExitCode": 0 if up else code, "OOMKilled": False, "Error": "",
+    return {"Id": c["Id"], "Name": "/" + name, "Image": c["ImageID"], "Created": "2026-12-20T09:30:00Z",
+            "State": {"Running": up, "Restarting": False, "StartedAt": "2026-12-28T08:00:00Z", "FinishedAt": "0001-01-01T00:00:00Z" if up else "2026-12-30T06:12:00Z", "ExitCode": 0 if up else code, "OOMKilled": False, "Error": "",
                       **({"Health": {"Status": "healthy"}} if name in ("jellyfin", "immich-server", "uptime-kuma") and up else {})},
-            "Config": {"Image": c["Image"], "Tty": False, "Env": ["PATH=/usr/local/bin:/usr/bin:/bin"] + env, "Cmd": ["start"], "Labels": c["Labels"], "Hostname": c["Id"][:12]},
-            "HostConfig": {"RestartPolicy": {"Name": "unless-stopped" if up else "no"}, "NetworkMode": "bridge",
+            "Config": {"Image": c["ref"], "Tty": False, "Env": ["PATH=/usr/local/bin:/usr/bin:/bin"] + env, "Cmd": ["start"], "Labels": c["Labels"], "Hostname": c["Id"][:12]},
+            "HostConfig": {"RestartPolicy": (raw or {}).get("HostConfig", {}).get("RestartPolicy") or {"Name": "unless-stopped" if up else "no"}, "NetworkMode": net_of(c), "Binds": [f"{n}:{t}" + ("" if rw else ":ro") for _, n, t, rw in mounts],
                            "PortBindings": {f"{p['PrivatePort']}/tcp": [{"HostIp": "", "HostPort": str(p["PublicPort"])}] for p in c["Ports"]}},
             "Mounts": [{"Type": k, "Name": n if k == "volume" else "", "Source": f"/var/lib/docker/volumes/{n}/_data" if k == "volume" else n, "Destination": t, "RW": rw} for k, n, t, rw in mounts],
-            "NetworkSettings": {"Networks": {(c["Labels"].get("com.docker.compose.project", "") + "_default").lstrip("_") if c["Labels"] else "bridge": {"IPAddress": "172.18.0.%d" % (int(c["Id"][:2], 16) % 200 + 2)}}}}
+            "NetworkSettings": {"Networks": {net_of(c): {"IPAddress": "172.18.0.%d" % (int(c["Id"][:2], 16) % 200 + 2)}}}}
 
 
 def stack(q):
@@ -337,6 +489,9 @@ def stack(q):
     if not q["hash"] and files:
         return {"lines": [f"There's already a stack called {name}."], "code": 1}
     services = read_compose(q["compose"])
+    for v in services.values():
+        if v["image"]:
+            STATE.images.setdefault(v["image"], {"id": image_id(v["image"]), "size": 187_000_000})
     for s, v in services.items():
         if not v["image"]:
             return {"lines": [f'service "{s}" has neither an image nor a build context specified: invalid compose project'], "code": 1}
@@ -398,6 +553,19 @@ def stacks(script):
     for line in r["lines"]:
         say(line)
         time.sleep(0.35)
+    return r["code"]
+
+
+def jobs(script):
+    """Answers DockerJobs.cs, whose scripts start with "# pdc-job pull|run IMAGE"."""
+    head = script.split("\n", 1)[0].split()
+    line = re.search(r"\$\(docker create (.*?) 2>&1\) \|\|", script, re.S)
+    if head[2] == "pull" and "docker image inspect" in script and any(head[3] == t for i in ask("images/json") for t in i["RepoTags"]):
+        return 0
+    r = tell("demo/job", {"image": head[3], "args": shlex.split(line.group(1)) if line else []})
+    for l in r["lines"]:
+        say(l)
+        time.sleep(0.5)
     return r["code"]
 
 
@@ -474,6 +642,8 @@ def ssh(args):
         script = sys.stdin.read()
         if script.startswith("# pdc-stack"):
             return stacks(script)
+        if script.startswith("# pdc-job"):
+            return jobs(script)
         if "docker-ce" in script:
             for line in ("Get:1 http://deb.debian.org/debian trixie InRelease", "Reading package lists...", "Setting up qemu-guest-agent ...",
                          "Get:1 https://download.docker.com/linux/debian trixie InRelease", "Unpacking containerd.io ...", "Unpacking docker-ce-cli ..."):

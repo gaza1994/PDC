@@ -16,7 +16,7 @@ public sealed partial class DockerPage
     private string _tab = "overview";
     private string _filter = "all", _search = "";
     private ContentControl _tabHost = new();
-    private Button _overviewTab = new(), _stacksTab = new(), _containersTab = new();
+    private Button _overviewTab = new(), _stacksTab = new(), _containersTab = new(), _imagesTab = new(), _volumesTab = new(), _networksTab = new();
     private string _shown = "";
     private readonly Dictionary<string, (TextBlock Cpu, TextBlock Memory)> _cells = [];
     private readonly StackPanel _resources = new() { Spacing = 14 };
@@ -33,6 +33,7 @@ public sealed partial class DockerPage
             Children =
             {
                 Ui.Button("New stack", () => { App.MainWindow?.Navigate("stack"); return Task.CompletedTask; }, primary: true, tip: "Containers that belong together, from a compose file, a form or a docker run command"),
+                Ui.Button("New container", () => ContainerDialog.NewAsync(XamlRoot, Docker), tip: "One container on its own, from a form or a docker run command"),
                 Ui.Button("Machine shell", () => { Docker.OpenTerminal(Docker.Machine!.Name); return Task.CompletedTask; }, tip: "A terminal on the Docker VM, signed in and ready for docker commands"),
                 OpenVm(),
             },
@@ -43,12 +44,27 @@ public sealed partial class DockerPage
         _containersTab = new Button { Content = "Containers", Style = Ui.Style("PdcTab") };
         _overviewTab.Click += (_, _) => { _tab = "overview"; _shown = ""; UpdateMachine(); };
         _containersTab.Click += (_, _) => { _tab = "containers"; _shown = ""; UpdateMachine(); };
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Children = { _overviewTab, _stacksTab, _containersTab } };
+        Button Tab(string key, string label)
+        {
+            var b = new Button { Content = label, Style = Ui.Style("PdcTab") };
+            b.Click += (_, _) => Open(key);
+            return b;
+        }
+        (_imagesTab, _volumesTab, _networksTab) = (Tab("images", "Images"), Tab("volumes", "Volumes"), Tab("networks", "Networks"));
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Children = { _overviewTab, _stacksTab, _containersTab, _imagesTab, _volumesTab, _networksTab } };
         Body.Children.Add(new Border { Child = bar, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Ui.Brush("PdcBorderBrush") });
         _tabHost.Content = null;
         _tabHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         Body.Children.Add(_tabHost);
         _shown = "";
+    }
+
+    private void Open(string tab)
+    {
+        _tab = tab;
+        _shown = "";
+        UpdateMachine();
+        if (tab is "images" or "volumes" or "networks") _ = Docker.RefreshThingsAsync();
     }
 
     private void UpdateMachine()
@@ -62,14 +78,20 @@ public sealed partial class DockerPage
         _stacksTab.Content = stacks.Count == 0 ? "Stacks" : $"Stacks {stacks.Count}";
         Ui.Highlight(_stacksTab, _tab == "stacks");
         Ui.Highlight(_containersTab, _tab == "containers");
+        foreach (var (b, key, label, count) in new[] { (_imagesTab, "images", "Images", Docker.Things?.Images.Count), (_volumesTab, "volumes", "Volumes", Docker.Things?.Volumes.Count), (_networksTab, "networks", "Networks", Docker.Things?.Networks.Count) })
+        {
+            b.Content = count > 0 ? $"{label} {count}" : label;
+            Ui.Highlight(b, _tab == key);
+        }
 
         // Redraw only when something other than the figures changed.
-        var sig = $"{_tab}|{_filter}|{_search}|{Docker.Room}|{Docker.Week.Count}|{string.Join(";", all.Select(DockerService.Signature))}|{string.Join(",", Docker.Busy)}|{string.Join(",", stacks.Select(s => s.Name + s.File))}";
+        var sig = $"{_tab}|{_filter}|{_search}|{Docker.Room}|{Docker.Week.Count}|{string.Join(";", all.Select(DockerService.Signature))}|{string.Join(",", Docker.Busy)}|{string.Join(",", stacks.Select(s => s.Name + s.File))}|{Docker.Things?.Signature}|{Docker.ThingsProblem}";
         if (sig == _shown) return;
         _shown = sig;
         _cells.Clear();
         if (_tab == "overview") ShowOverview();
         else if (_tab == "stacks") ShowStacks(stacks);
+        else if (_tab is "images" or "volumes" or "networks") ShowThings();
         else ShowContainers();
         UpdateFigures();
     }
@@ -217,9 +239,10 @@ public sealed partial class DockerPage
         {
             Resource.Memory => $"It peaked at {tight.Peak:0}% this week. {Docker.Machine!.Node} has {room.SpareMemoryGb} GB to spare" + (tight.Next is null ? "." : ", and nothing needs to restart."),
             Resource.Cores => "It was flat out for half an hour or more this week." + (tight.Next is null ? "" : " Nothing needs to restart."),
-            _ => $"It's {tight.Now:0}% full. Unused images may be taking some of that; \"docker image prune -a\" in the machine's shell removes them." + (tight.Next is null ? "" : " A disk can grow while running, but never shrink."),
+            _ => $"It's {tight.Now:0}% full. Images nothing uses may be taking some of that." + (tight.Next is null ? "" : " A disk can grow while running, but never shrink."),
         };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { choose } };
+        if (tight.Kind == Resource.Disk) actions.Children.Add(Ui.Button("Look at images", () => { Open("images"); return Task.CompletedTask; }));
         if (tight.Next is { } next)
             actions.Children.Add(Ui.Button($"Bump it up to {Size(tight.Kind, next)}", () => ResizeAsync(
                 tight.Kind == Resource.Memory ? next : room.MemoryGb, tight.Kind == Resource.Cores ? next : room.Cores, tight.Kind == Resource.Disk ? next : room.DiskGb), primary: true));
@@ -304,7 +327,7 @@ public sealed partial class DockerPage
         rows.Children.Add(head);
         foreach (var c in shown) rows.Children.Add(ContainerRow(c, c == shown[^1]));
         if (shown.Count == 0)
-            rows.Children.Add(new Border { Padding = new Thickness(0, 12, 0, 0), Child = Ui.Label(Docker.Containers.Count == 0 ? "No containers yet. Make a stack to start one." : "No containers match.") });
+            rows.Children.Add(new Border { Padding = new Thickness(0, 12, 0, 0), Child = Ui.Label(Docker.Containers.Count == 0 ? "No containers yet. New container starts one, and New stack several together." : "No containers match.") });
         _list.Content = Card("Containers", rows, Ui.Label("Click a port to open it in your browser", 12));
     }
 

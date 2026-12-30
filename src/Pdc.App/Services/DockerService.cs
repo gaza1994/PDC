@@ -164,9 +164,11 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             s.FiguresChanged += () => _ui.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => { if (Session == s) { Remember(s); Figures?.Invoke(); } }));
             Session = s;
             Stacks = new DockerStacks(s.Ssh.RunAsync);
+            Jobs = new DockerJobs(s.Ssh.RunAsync);
             if (_looking > 0) s.StartWatching();
             await RefreshStackFilesAsync();
             await RefreshContainersAsync();
+            await RefreshThingsAsync();
         }
         catch (Exception ex)
         {
@@ -225,6 +227,9 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
         Containers = [];
         _files = [];
         Stacks = null;
+        Jobs = null;
+        Things = null;
+        ThingsProblem = null;
         Drafts.Clear();
         Busy.Clear();
         _history.Clear();
@@ -253,7 +258,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             {
                 if (_looking == 0) { _poll.Stop(); Session?.StopWatching(); return; }
                 await RefreshContainersAsync();
-                if (++_ticks % 7 == 0) await RefreshStackFilesAsync();
+                if (++_ticks % 7 == 0) { await RefreshStackFilesAsync(); await RefreshThingsAsync(); }
             };
         }
         _poll.Start();
@@ -303,6 +308,99 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             Raise();
         }
         catch (Exception ex) { Log.Write($"Docker: listing stacks failed: {ex.Message}"); }
+    }
+
+    // ---------------------------------------------------------------- images, volumes, networks, single containers
+
+    public DockerJobs? Jobs { get; private set; }
+    /// <summary>Null until they've been read.</summary>
+    public DockerThings? Things { get; private set; }
+    public string? ThingsProblem { get; private set; }
+
+    public async Task RefreshThingsAsync()
+    {
+        if (Session is not { } s) return;
+        try
+        {
+            var t = await s.Client.ThingsAsync();
+            if (Session != s) return;
+            var same = Things?.Signature == t.Signature && ThingsProblem is null;
+            (Things, ThingsProblem) = (t, null);
+            if (!same) Raise();
+        }
+        catch (Exception ex)
+        {
+            if (Session != s) return;
+            Log.Write($"Docker: listing images, volumes and networks failed: {ex.Message}");
+            if (ThingsProblem != ex.Message) { ThingsProblem = ex.Message; Raise(); }
+        }
+    }
+
+    /// <summary>Changes something, then reads everything again. Errors reach the caller.</summary>
+    public async Task ChangeAsync(Func<DockerClient, Task> work)
+    {
+        if (Session is not { } s) throw new InvalidOperationException("Not connected to the Docker machine.");
+        try { await work(s.Client); }
+        finally
+        {
+            _sizes = null;
+            await RefreshContainersAsync();
+            await RefreshThingsAsync();
+        }
+    }
+
+    /// <summary>Swaps a container that isn't in a stack for one with these settings.</summary>
+    public async Task ReplaceAsync(DockerContainer c, ContainerForm form, Action<string> say)
+    {
+        if (Jobs is not { } jobs || !Busy.TryAdd(c.Id, "changing…")) throw new InvalidOperationException($"{c.Name} is busy. Try again in a moment.");
+        Raise();
+        try
+        {
+            await ChangeAsync(async client =>
+            {
+                await jobs.PullAsync(form.Image, missing: true, say);
+                await client.ReplaceAsync(c.Id, form, say);
+            });
+        }
+        finally { Busy.Remove(c.Id); Raise(); }
+    }
+
+    /// <summary>
+    /// Fetches the newest version of an image, then moves whatever uses it over. Returns what happened.
+    /// </summary>
+    /// <param name="only">Move just this container.</param>
+    public async Task<string> UpdateImageAsync(string image, DockerContainer? only, Action<string> say)
+    {
+        if (Jobs is not { } jobs) throw new InvalidOperationException("Not connected to the Docker machine.");
+        var (moved, left) = (new List<string>(), new List<string>());
+        await ChangeAsync(async client =>
+        {
+            // Listed first: afterwards Docker only gives an id for a container on the older version.
+            var full = DockerImage.Full(image);
+            var maybe = Containers.Where(c => only is null ? DockerImage.IsId(c.Image) || DockerImage.Full(c.Image) == full : c.Id == only.Id).ToList();
+            await jobs.PullAsync(image, missing: false, say);
+            var behind = new List<DockerContainer>();
+            foreach (var c in maybe)
+                if (DockerImage.Full((await client.FormAsync(c.Id)).Image) == full && await client.IsBehindAsync(c.Id)) behind.Add(c);
+            foreach (var c in behind.Where(c => c.Stack.Length == 0))
+            {
+                if (!Busy.TryAdd(c.Id, "updating…")) { left.Add(c.Name); continue; }
+                Raise();
+                try { say($"Updating {c.Name}"); await client.ReplaceAsync(c.Id, null, say); moved.Add(c.Name); }
+                finally { Busy.Remove(c.Id); Raise(); }
+            }
+            foreach (var g in behind.Where(c => c.Stack.Length > 0).GroupBy(c => c.Stack))
+            {
+                // A stopped stack picks it up when it's next started.
+                if (AllStacks.FirstOrDefault(s => s.Name == g.Key) is not { } s || s.File.Length == 0 || s.Running == 0) { left.Add(g.Key); continue; }
+                say($"Updating the stack {g.Key}");
+                var ran = false;
+                await WithStackAsync(g.Key, "update", async x => { ran = true; await x.ActAsync(s, "start", say); });
+                (ran ? moved : left).Add(g.Key);
+            }
+        });
+        return moved.Count + left.Count == 0 ? "It's already the newest."
+            : (moved.Count > 0 ? $"Updated {string.Join(", ", moved)}." : "The newer version is here.") + (left.Count > 0 ? $" Not using it yet: {string.Join(", ", left)}." : "");
     }
 
     public async Task<IReadOnlyDictionary<string, long>> VolumeSizesAsync()

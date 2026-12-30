@@ -119,9 +119,10 @@ public sealed partial class ContainerPage : Page
                 c.IsRunning ? Ui.Button("Shell", () => { Docker.OpenTerminal(c.Name, "pdc-shell", c.Id[..12]); return Task.CompletedTask; }, tip: "A shell inside the container, in your terminal") : null,
                 c.IsRunning ? Ui.Button("Restart", () => Docker.ActAsync(c, "restart")) : null,
                 c.IsRunning ? Ui.Button("Stop", () => Docker.ActAsync(c, "stop")) : Ui.Button("Start", () => Docker.ActAsync(c, "start"), primary: true),
-                DockerShell.More(
-                    c.Stack.Length > 0 ? ("Change it in its stack", () => { ToStack(c); return Task.CompletedTask; }) : ("Turn into a stack…", () => MakeStackAsync(c)),
-                    null, ("Delete…", () => DeleteAsync(XamlRoot, Docker, c))));
+                c.Stack.Length > 0 ? null : Ui.Button("Change…", () => ChangeAsync(c), tip: "Its image, ports, storage, settings, network and restarts"),
+                c.Stack.Length > 0
+                    ? DockerShell.More(("Change it in its stack", () => { ToStack(c); return Task.CompletedTask; }), null, ("Delete…", () => DeleteAsync(XamlRoot, Docker, c)))
+                    : DockerShell.More(("Update to the newest image…", () => UpdateAsync(c)), ("Turn into a stack…", () => MakeStackAsync(c)), null, ("Delete…", () => DeleteAsync(XamlRoot, Docker, c))));
             foreach (var b in row.Children.OfType<Button>()) b.IsEnabled = busy is null;
             return row;
         });
@@ -141,6 +142,20 @@ public sealed partial class ContainerPage : Page
     {
         AppState.Current.Docker.OpenAt = c.Service;
         App.MainWindow?.Navigate("stack", c.Stack, "compose");
+    }
+
+    private async Task ChangeAsync(DockerContainer c)
+    {
+        if (await ContainerDialog.ChangeAsync(XamlRoot, Docker, c) is { } name && name != c.Name) App.MainWindow?.Navigate("container", name);
+    }
+
+    private async Task UpdateAsync(DockerContainer c)
+    {
+        if (_details is not { } d) return;
+        if (!await Dialogs.ConfirmAsync(XamlRoot, $"Update {c.Name}?", $"This fetches the newest {d.Image}. If there is one, {c.Name} restarts on it with the same settings, volumes and folders. Anything else it saved inside itself is lost.", "Update")) return;
+        var said = "";
+        await WithOutputAsync(XamlRoot, $"Updating {c.Name}", async say => said = await Docker.UpdateImageAsync(d.Image, c, say));
+        _state.Info(c.Name, said);
     }
 
     private async Task MakeStackAsync(DockerContainer c)
@@ -301,7 +316,7 @@ public sealed partial class ContainerPage : Page
         if (d.Settings.Count == 0) rows.Children.Add(Ui.Label("Nothing was set. It uses what its image comes with."));
         var change = c.Stack.Length > 0
             ? Notice("PdcBorderBrush", $"It belongs to the stack \"{c.Stack}\"", "Change its settings, ports, storage or image in the stack, so the file always matches what's running.", Ui.Button("Change it in the stack", () => { ToStack(c); return Task.CompletedTask; }))
-            : Notice("PdcBorderBrush", "Want to change something?", "Turn it into a stack first. PDC fills in everything it has now, and swaps it over when you deploy. Volumes and folders are kept; anything else it saved inside itself is lost.", Ui.Button("Turn into a stack…", () => MakeStackAsync(c)));
+            : Notice("PdcBorderBrush", "Want to change something?", "Change it here, or turn it into a stack to keep its settings in a file. Either way PDC swaps it for a new one. Volumes and folders are kept; anything else it saved inside itself is lost.", Ui.Button("Turn into a stack…", () => MakeStackAsync(c)), Ui.Button("Change…", () => ChangeAsync(c), primary: true));
         return Stacked(14, change, Card("Settings (environment variables)", rows, Ui.Label("Only the ones that aren't the image's own", 12)));
     }
 }
