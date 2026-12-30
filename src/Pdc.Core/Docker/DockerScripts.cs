@@ -4,7 +4,7 @@ namespace Pdc.Core.Docker;
 public static class DockerScripts
 {
     /// <summary>Raise this when <see cref="Helpers"/> changes: PDC then updates machines it connects to.</summary>
-    public const string HelpersVersion = "1";
+    public const string HelpersVersion = "2";
 
     /// <summary>
     /// Runs a script from standard input as root. It's saved first, so nothing in it (apt, say) can
@@ -90,7 +90,7 @@ public static class DockerScripts
         set -- $(cpu)
         while sleep 60; do
           t=$1; i=$2; set -- $(cpu); n=$(nproc)
-          b=$(awk -v t=$(($1-t)) -v i=$(($2-i)) -v n=$n 'BEGIN{print t>0 ? int((t-i)*n*100/t) : 0}')
+          b=$(awk -v t=$(($1-t)) -v i=$(($2-i)) -v n=$n 'BEGIN{print (t>0 ? int((t-i)*n*100/t) : 0)}')
           m=$(awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{print t-a, t}' /proc/meminfo)
           d=$(df -kP / | awk 'NR==2{print $3, $3+$4}')
           echo "$(date +%s) $b $n $m $d" >> $log
@@ -109,10 +109,16 @@ public static class DockerScripts
         WantedBy=multi-user.target
         PDC
         chmod 755 /usr/local/bin/pdc-shell /usr/local/bin/pdc-logs /usr/local/sbin/pdc-grow-disk /usr/local/sbin/pdc-usage
+        # Version 1 lost the CPU figure into files called "0". Clear those up, and the lines without it.
+        if [ "$(cat /etc/pdc-docker 2>/dev/null)" = 1 ]; then
+          systemctl stop pdc-usage || true
+          rm -f /0 /home/pdc/0
+          if [ -f /var/lib/pdc/usage ]; then awk 'NF==7' /var/lib/pdc/usage > /var/lib/pdc/usage.new && mv /var/lib/pdc/usage.new /var/lib/pdc/usage; fi
+        fi
         systemctl daemon-reload
         systemctl enable -q pdc-usage
         systemctl restart pdc-usage
-        echo 1 > /etc/pdc-docker
+        echo 2 > /etc/pdc-docker
         """;
 
     /// <summary>The week's figures, in blocks of ten minutes: highest memory, average CPU, latest disk.</summary>
@@ -129,7 +135,7 @@ public static class DockerScripts
         while :; do
           docker stats --no-stream --no-trunc --format 'c {{.ID}} {{.CPUPerc}} {{.MemUsage}}' < /dev/null 2>/dev/null
           t=$1; i=$2; sleep 1; set -- $(cpu); n=$(nproc)
-          b=$(awk -v t=$(($1-t)) -v i=$(($2-i)) -v n=$n 'BEGIN{print t>0 ? int((t-i)*n*100/t) : 0}')
+          b=$(awk -v t=$(($1-t)) -v i=$(($2-i)) -v n=$n 'BEGIN{print (t>0 ? int((t-i)*n*100/t) : 0)}')
           echo "h $(date +%s) $b $n $(awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{print t-a, t}' /proc/meminfo) $(df -kP / | awk 'NR==2{print $3, $3+$4}')" || exit
           echo . || exit
           sleep 2

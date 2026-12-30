@@ -257,6 +257,14 @@ public class DockerSetupTests
     }
 
     [Fact]
+    public void Awk_never_writes_a_comparison_to_a_file()
+    {
+        // In awk, "print t>0 ? a : b" writes to a file named by the rest. It needs brackets.
+        foreach (var script in new[] { DockerScripts.Install(true), DockerScripts.Watch, DockerScripts.ReadUsage })
+            Assert.DoesNotMatch(@"print [^({}'"";]*>", script);
+    }
+
+    [Fact]
     public void Reads_the_watch_output()
     {
         var f = DockerClient.ParseFigures(["c abc 12.50% 980.5MiB / 3.8GiB", "c def 0.00% 0B / 0B", "h 1000 150 2 2000 4000 10 40"])!;

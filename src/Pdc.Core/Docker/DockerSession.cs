@@ -19,6 +19,8 @@ public sealed class DockerSession : IDisposable
     public DockerClient Client { get; }
     public DockerSsh Ssh => _ssh;
     public DockerFigures? Latest { get; private set; }
+    /// <summary>Why there are no figures, when they should be arriving but aren't usable.</summary>
+    public string? FiguresProblem { get; private set; }
     /// <summary>New figures arrived. Raised on a background thread.</summary>
     public event Action? FiguresChanged;
 
@@ -91,13 +93,16 @@ public sealed class DockerSession : IDisposable
                 while (await p.StandardOutput.ReadLineAsync(ct) is { } line)
                 {
                     if (line != ".") { block.Add(line); continue; }
-                    if (DockerClient.ParseFigures(block) is { } f) { Latest = f; FiguresChanged?.Invoke(); }
+                    if (DockerClient.ParseFigures(block) is { } f) (Latest, FiguresProblem) = (f, null);
+                    else FiguresProblem = $"The machine sent figures PDC can't read: \"{block.LastOrDefault()}\"";
+                    FiguresChanged?.Invoke();
                     block.Clear();
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException) { /* dropped: try again */ }
             catch (OperationCanceledException) { return; }
             Latest = null;
+            FiguresProblem = "The connection for live figures keeps closing. Trying again.";
             FiguresChanged?.Invoke();
             try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { return; }
         }

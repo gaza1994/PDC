@@ -241,7 +241,7 @@ def ssh(args):
         time.sleep(2)
         say("Hello from Docker!")
     elif "/etc/pdc-docker" in command:
-        say("1")
+        say("2")
     elif "/var/lib/pdc/usage" in command:
         # A week in ten-minute blocks, with a busy evening that nearly filled the memory.
         now, mt = int(time.time()) // 600 * 600, 4096 * 1024

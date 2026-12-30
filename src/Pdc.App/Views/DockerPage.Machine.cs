@@ -150,7 +150,10 @@ public sealed partial class DockerPage
         _gauges.Children.Clear();
         if (f is null || Docker.Room is not { } room)
         {
-            _gauges.Children.Add(Ui.Ring());
+            var problem = Docker.Session?.FiguresProblem ?? (Docker.Room is null ? Docker.RoomProblem : null);
+            FrameworkElement waiting = problem is null ? Ui.Ring() : Ui.Label(problem);
+            Grid.SetColumnSpan(waiting, 3);
+            _gauges.Children.Add(waiting);
             _advice.Content = null;
             _adviceShown = "";
             return;

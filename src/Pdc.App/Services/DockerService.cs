@@ -146,6 +146,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     public IReadOnlyList<DockerContainer> Containers { get; private set; } = [];
     public IReadOnlyList<DockerUsage> Week { get; private set; } = [];
     public DockerRoom? Room { get; private set; }
+    public string? RoomProblem { get; private set; }
 
     public async Task ConnectAsync()
     {
@@ -248,6 +249,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             var disk = cfg.GetValueOrDefault("scsi0", "");
             var storage = (await c.GetStoragesAsync(vm.Node, "images")).FirstOrDefault(x => x.Storage == disk.Split(':')[0]);
             if (Session != s) return;
+            RoomProblem = null;
             Week = week;
             Room = new DockerRoom(
                 MemoryGb: (int)Math.Round(Number(cfg.GetValueOrDefault("memory"), 4096) / 1024.0),
@@ -258,7 +260,12 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
                 SpareDiskGb: (int)((storage?.Avail ?? 0) >> 30));
             Raise();
         }
-        catch (Exception ex) { Log.Write($"Docker: reading resources failed: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            RoomProblem = "Couldn't read what the machine has: " + ex.Message;
+            Log.Write($"Docker: reading resources failed: {ex.Message}");
+            Figures?.Invoke();
+        }
     }
 
     private static int Number(string? s, int fallback) => int.TryParse(s?.Split(',')[0].Replace("current=", ""), out var n) && n > 0 ? n : fallback;
