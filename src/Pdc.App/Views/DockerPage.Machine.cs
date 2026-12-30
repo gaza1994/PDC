@@ -14,13 +14,13 @@ public sealed partial class DockerPage
 {
     private string _tab = "overview";
     private string _filter = "all", _search = "";
-    private readonly ContentControl _tabHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private ContentControl _tabHost = new();
     private Button _overviewTab = new(), _containersTab = new();
     private string _shown = "";
     private readonly Dictionary<string, string> _busy = []; // container id → "stopping…"
     private readonly Dictionary<string, (TextBlock Cpu, TextBlock Memory)> _cells = [];
     private readonly StackPanel _resources = new() { Spacing = 14 };
-    private readonly StackPanel _top = new() { Spacing = 10 };
+    private StackPanel _top = new();
     private string _adviceShown = "";
     private readonly ContentControl _advice = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Grid _gauges = new() { ColumnSpacing = 18 };
@@ -42,7 +42,8 @@ public sealed partial class DockerPage
         _containersTab.Click += (_, _) => { _tab = "containers"; _shown = ""; UpdateMachine(); };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Children = { _overviewTab, _containersTab } };
         Body.Children.Add(new Border { Child = bar, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Ui.Brush("PdcBorderBrush") });
-        (_tabHost.Parent as Panel)?.Children.Remove(_tabHost);
+        _tabHost.Content = null;
+        _tabHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         Body.Children.Add(_tabHost);
         _shown = "";
     }
@@ -113,7 +114,7 @@ public sealed partial class DockerPage
 
         var allLink = new HyperlinkButton { Content = "All containers", Padding = new Thickness(0), FontSize = 12 };
         allLink.Click += (_, _) => { _tab = "containers"; UpdateMachine(); };
-        if (_top.Parent is Border old) old.Child = null;
+        _top = new StackPanel { Spacing = 10 }; // new each time: a panel can only sit in one card
         _below.Content = Columns(1, 1, Card("Stacks", left, allLink), Stacked(16, Card("Using the most memory", _top), Card("Needs attention", needs)));
     }
 

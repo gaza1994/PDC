@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Pdc.App.Services;
+using Pdc.App.Views.Kit;
 using Pdc.Core.Models;
 
 namespace Pdc.App.Views;
@@ -106,7 +107,7 @@ public static partial class GuestDialogs
         var ip = new TextBox { Header = "IPv4", Text = "dhcp", PlaceholderText = "dhcp or 192.168.1.50/24" };
         var gw = new TextBox { Header = "Gateway", PlaceholderText = "192.168.1.1 (static only)" };
         var password = new PasswordBox { Header = "Root password" };
-        var keys = new TextBox { Header = "SSH public key(s)", Text = DefaultSshKey() ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64 };
+        var keys = new TextBox { Header = "SSH public key(s)", AcceptsReturn = true, Text = DefaultSshKey() ?? "", TextWrapping = TextWrapping.Wrap, MinHeight = 64 };
         var unpriv = new CheckBox { Content = "Unprivileged container", IsChecked = true };
         var nesting = new CheckBox { Content = "Nesting (needed for systemd and Docker)", IsChecked = true };
         var start = new CheckBox { Content = "Start after creating", IsChecked = true };
@@ -155,7 +156,7 @@ public static partial class GuestDialogs
             VmId = I(id), Hostname = hostname.Text.Trim(), Template = (string)template.SelectedItem!,
             RootStorage = (string)storage.SelectedItem!, DiskGb = I(disk), Cores = I(cores), MemoryMb = I(memory), SwapMb = I(swap),
             Bridge = bridge.SelectedItem as string ?? "vmbr0", Ipv4 = ip.Text.Trim(), Gateway = gw.Text.Trim(),
-            Password = password.Password, SshPublicKeys = keys.Text,
+            Password = password.Password, SshPublicKeys = Ui.Lines(keys.Text),
             Unprivileged = unpriv.IsChecked == true, Nesting = nesting.IsChecked == true, StartAfterCreate = start.IsChecked == true,
         };
         var targetNode = (string)node.SelectedItem!;

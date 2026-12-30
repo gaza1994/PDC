@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Pdc.App.Services;
+using Pdc.App.Views.Kit;
 using Pdc.Core.Models;
 
 namespace Pdc.App.Views;
@@ -269,7 +270,7 @@ public sealed partial class InventoryPage
         var protection = Toggle(general, "Protection", o.Protection, "Blocks deleting this guest (and its disks) until turned off.");
         var tags = new TextBox { Header = "Tags", Text = string.Join(", ", o.Tags), PlaceholderText = "web, prod" };
         general.Children.Add(tags);
-        var notes = new TextBox { Header = "Notes", Text = o.Notes, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 220 };
+        var notes = new TextBox { Header = "Notes", AcceptsReturn = true, Text = o.Notes, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 220 };
         ScrollViewer.SetVerticalScrollBarVisibility(notes, ScrollBarVisibility.Auto);
         general.Children.Add(notes);
         general.Children.Add(new TextBlock { Text = "Shown on the guest's Summary in the web UI (Markdown).", Style = label, FontSize = 12 });
@@ -318,7 +319,7 @@ public sealed partial class InventoryPage
             o.StartupOrder = N(order); o.StartupUp = N(up); o.StartupDown = N(down);
             o.Protection = protection.IsOn;
             o.Tags = tags.Text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries).ToList();
-            o.Notes = notes.Text;
+            o.Notes = Ui.Lines(notes.Text);
             if (agent is not null) o.Agent = agent.IsOn;
             if (osType?.SelectedItem is ComboBoxItem os) o.OsType = (string)os.Tag;
             if (hotplug.Length > 0)
