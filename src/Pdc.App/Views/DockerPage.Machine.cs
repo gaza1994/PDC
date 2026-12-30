@@ -34,8 +34,8 @@ public sealed partial class DockerPage
             {
                 Ui.Button("New stack", () => { App.MainWindow?.Navigate("stack"); return Task.CompletedTask; }, primary: true, tip: "Containers that belong together, from a compose file, a form or a docker run command"),
                 Ui.Button("New container", () => ContainerDialog.NewAsync(XamlRoot, Docker), tip: "One container on its own, from a form or a docker run command"),
-                Ui.Button("Machine shell", () => { Docker.OpenTerminal(Docker.Machine!.Name); return Task.CompletedTask; }, tip: "A terminal on the Docker VM, signed in and ready for docker commands"),
-                OpenVm(),
+                Ui.Button("Machine shell", () => { Docker.OpenTerminal(Docker.Machine!.Name); return Task.CompletedTask; }, tip: "A terminal on the Docker machine, signed in and ready for docker commands"),
+                OpenVm(), MachinesMenu(),
             },
         };
         _overviewTab = new Button { Content = "Overview", Style = Ui.Style("PdcTab") };
@@ -71,7 +71,7 @@ public sealed partial class DockerPage
     {
         var m = Docker.Machine!;
         var all = Docker.Containers;
-        _banner.Subtitle = $"{m.Name} (VM {m.VmId}) on {m.Node} · {m.Address} · " + (all.Count == 0 ? "no containers yet" : $"{all.Count(c => c.IsRunning)} of {all.Count} container{(all.Count == 1 ? "" : "s")} running");
+        _banner.Subtitle = $"{m.Name}{(m.VmId > 0 ? $" ({Kind} {m.VmId}) on {m.Node}" : "")} · {m.Address} · " + (all.Count == 0 ? "no containers yet" : $"{all.Count(c => c.IsRunning)} of {all.Count} container{(all.Count == 1 ? "" : "s")} running");
         _containersTab.Content = all.Count == 0 ? "Containers" : $"Containers {all.Count}";
         Ui.Highlight(_overviewTab, _tab == "overview");
         var stacks = Docker.AllStacks;
@@ -80,12 +80,12 @@ public sealed partial class DockerPage
         Ui.Highlight(_containersTab, _tab == "containers");
         foreach (var (b, key, label, count) in new[] { (_imagesTab, "images", "Images", Docker.Things?.Images.Count), (_volumesTab, "volumes", "Volumes", Docker.Things?.Volumes.Count), (_networksTab, "networks", "Networks", Docker.Things?.Networks.Count) })
         {
-            b.Content = count > 0 ? $"{label} {count}" : label;
+            b.Content = (count > 0 ? $"{label} {count}" : label) + (key == "images" && Docker.Newer.Count is > 0 and var n ? $" · {n} update{(n == 1 ? "" : "s")}" : "");
             Ui.Highlight(b, _tab == key);
         }
 
         // Redraw only when something other than the figures changed.
-        var sig = $"{_tab}|{_filter}|{_search}|{Docker.Room}|{Docker.Week.Count}|{string.Join(";", all.Select(DockerService.Signature))}|{string.Join(",", Docker.Busy)}|{string.Join(",", stacks.Select(s => s.Name + s.File))}|{Docker.Things?.Signature}|{Docker.ThingsProblem}";
+        var sig = $"{_tab}|{_filter}|{_search}|{Docker.Room}|{Docker.Week.Count}|{string.Join(";", all.Select(DockerService.Signature))}|{string.Join(",", Docker.Busy)}|{string.Join(",", stacks.Select(s => s.Name + s.File))}|{Docker.Things?.Signature}|{Docker.ThingsProblem}|{Docker.NewerSignature}|{Docker.ImageCheckProblem}";
         if (sig == _shown) return;
         _shown = sig;
         _cells.Clear();
@@ -109,7 +109,7 @@ public sealed partial class DockerPage
             _resources.Children.Add(_gauges);
             _resources.Children.Add(_advice);
             for (var i = 0; i < 3; i++) _gauges.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            _overview = Stacked(16, Card("Resources", _resources, Ui.Label("White line = peak this week", 12)), _below);
+            _overview = Stacked(16, Card("Resources", _resources, Docker.Machine!.Added ? null : Ui.Label("White line = peak this week", 12)), _below);
         }
         if (!ReferenceEquals(_tabHost.Content, _overview)) _tabHost.Content = _overview;
 
@@ -136,6 +136,9 @@ public sealed partial class DockerPage
         var needs = new StackPanel { Spacing = 10 };
         foreach (var c in all.Where(c => c.Failed))
             needs.Children.Add(Attention("PdcDangerBrush", c.State == "restarting" ? $"{c.Name} keeps restarting" : $"{c.Name} stopped with an error", "See logs", () => { App.MainWindow?.Navigate("container", c.Name, "logs"); return Task.CompletedTask; }));
+        if (Docker.Newer.Count is > 0 and var newer)
+            needs.Children.Add(Attention("PdcBusyBrush", $"{newer} image{(newer == 1 ? " has a newer version" : "s have newer versions")}", "Look at images", () => { Open("images"); return Task.CompletedTask; }));
+        if (needs.Children.Count == 0 && Docker.Machine!.BackupNote is null) needs.Children.Add(Ui.Label("Nothing right now."));
         if (Docker.Machine!.BackupNote is { Length: > 0 } note)
             needs.Children.Add(note == "Not backed up"
                 ? Attention("PdcLxcBrush", "This machine isn't backed up", "Backups", () => { App.MainWindow?.Navigate("backups"); return Task.CompletedTask; })
@@ -163,9 +166,12 @@ public sealed partial class DockerPage
         if (_tab != "overview") return;
 
         _gauges.Children.Clear();
-        if (f is null || Docker.Room is not { } room)
+        var own = Docker.Machine is { Added: true };
+        // PDC doesn't know what a machine it didn't make could grow to, so it only shows what's used.
+        var has = own && f is { Machine: var w } ? new DockerRoom((int)Math.Round(w.MemTotalKb / 1048576.0), w.Cores, (int)Math.Round(w.DiskTotalKb / 1048576.0), 0, 0, 0) : Docker.Room;
+        if (f is null || has is not { } room)
         {
-            var problem = Docker.Session?.FiguresProblem ?? (Docker.Room is null ? Docker.RoomProblem : null);
+            var problem = Docker.Session?.FiguresProblem ?? (has is null ? Docker.RoomProblem : null);
             FrameworkElement waiting = problem is null ? Ui.Ring() : Ui.Label(problem);
             Grid.SetColumnSpan(waiting, 3);
             _gauges.Children.Add(waiting);
@@ -184,11 +190,12 @@ public sealed partial class DockerPage
             var s = Stacked(4,
                 Text(titles[i], "PdcTextSecondaryBrush", 12), Ui.Strong(big[i], 20),
                 Bar(v.Now, v.Tight ? "PdcLxcBrush" : "PdcAccentBrush", Docker.Week.Count > 0 ? v.Peak : null),
-                Text(Docker.Week.Count > 0 ? $"Peak this week {v.Peak:0}%" : "Peaks show after a few minutes", "PdcTextSecondaryBrush", 12),
+                Text(own ? $"{v.Now:0}% used" : Docker.Week.Count > 0 ? $"Peak this week {v.Peak:0}%" : "Peaks show after a few minutes", "PdcTextSecondaryBrush", 12),
                 Text(v.Tight ? "Getting tight" : v.Plenty ? "Plenty" : "Fine", v.Tight ? "PdcLxcBrush" : "PdcRunningBrush", 12));
             Put(_gauges, i, s);
         }
-        ShowAdvice(views, room);
+        if (!own) ShowAdvice(views, room);
+        else _advice.Content ??= Ui.Label("PDC only advises on machines it set up, and never changes this one." + (Docker.Vm is null ? "" : " You can change its size on its own page."), 12);
 
         _top.Children.Clear();
         var top = Docker.Containers.Select(c => (c.Name, Memory: f.Containers.TryGetValue(c.Id, out var u) ? u.Memory : 0)).Where(x => x.Memory > 0).OrderByDescending(x => x.Memory).Take(5).ToList();
@@ -343,7 +350,7 @@ public sealed partial class DockerPage
         Put(g, 2, state);
         var image = Text(c.Image, size: 12, mono: true);
         ToolTipService.SetToolTip(image, c.Image);
-        Put(g, 3, image);
+        Put(g, 3, Marked(image, Docker.HasNewer(c)));
         Put(g, 4, Ports(Docker, c, 3));
         var (cpu, memory) = (Text("–", size: 12, mono: true), Text("–", size: 12, mono: true));
         Put(g, 5, cpu);
@@ -389,12 +396,13 @@ public sealed partial class DockerPage
         {
             var g = Row(widths, s == stacks[^1]);
             Put(g, 0, Go(s.Name, () => App.MainWindow?.Navigate("stack", s.Name)));
+            var behind = s.Containers.Any(Docker.HasNewer);
             var (said, brush) = StateOf(s, Docker.Busy.GetValueOrDefault("stack:" + s.Name));
             Put(g, 1, State(said, brush));
             Put(g, 2, Text(s.Containers.Count == 0 ? "–" : $"{s.Running} of {s.Containers.Count}"));
             var names = Text(s.Containers.Count == 0 ? "–" : string.Join(", ", s.Containers.Select(c => c.Service.Length > 0 ? c.Service : c.Name)), "PdcTextSecondaryBrush");
             ToolTipService.SetToolTip(names, names.Text);
-            Put(g, 3, names);
+            Put(g, 3, Marked(names, behind, "Newer versions of its images are available. Open it and press Update."));
             Put(g, 4, Text(string.Join(", ", s.Containers.SelectMany(c => c.Ports).Select(p => p.Public).Distinct()) is { Length: > 0 } p ? p : "–", size: 12, mono: true));
             rows.Children.Add(g);
         }

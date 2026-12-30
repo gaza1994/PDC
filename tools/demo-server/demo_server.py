@@ -45,6 +45,7 @@ GUESTS = [
     (9000, "qemu", "debian-13-cloud", "stopped", 2, 2, 10, 0.0, 0.0, "template", "", "l26"),
 ]
 TEMPLATES = {9000}
+LAST_RUN = [""]
 
 
 def guest(vmid):
@@ -368,7 +369,7 @@ def handle_get(path, q):
                                        {"ip-address": g[10], "ip-address-type": "ipv4", "prefix": 24},
                                        {"ip-address": "fe80::be24:11ff:fe00:2", "ip-address-type": "ipv6", "prefix": 64}]}]}
             if sub == "agent/exec-status":
-                return {"exited": 1, "exitcode": 0, "out-data": "Demo server: commands aren't really run.\n"}
+                return {"exited": 1, "exitcode": 0, "out-data": LAST_RUN[0]}
             if sub == "cloudinit/dump":
                 return "#cloud-config\nhostname: debian-13-cloud\nuser: admin\n"
             if sub == "firewall/rules":
@@ -429,6 +430,9 @@ class Handler(BaseHTTPRequestHandler):
         if path is None:
             return self._send(404, {"data": None})
         if path.endswith("/agent/exec"):
+            # PDC letting itself in to a Docker machine is the one thing it pretends to do.
+            join = "authorized_keys" in form.get("command", "")
+            LAST_RUN[0] = "PDC can sign in now.\nssh-ed25519 " + "A" * 68 + " root@demo\n" if join else "Demo server: commands aren't really run.\n"
             return self._send(200, {"data": {"pid": 4242}})
         if path.endswith("spiceproxy"):
             return self._send(501, {"data": None, "message": "SPICE isn't available on the demo server."})

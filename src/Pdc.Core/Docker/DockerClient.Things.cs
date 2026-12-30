@@ -29,6 +29,13 @@ public sealed partial class DockerClient
                 .OrderBy(x => x.BuiltIn).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList());
     }
 
+    /// <summary>What an image's name means in its registry right now. Docker asks; nothing is downloaded.</summary>
+    public async Task<string> RemoteDigestAsync(string reference, string? auth = null, CancellationToken ct = default)
+    {
+        using var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, $"distribution/{reference}/json", ct, patience: TimeSpan.FromSeconds(30), auth: auth));
+        return d.RootElement.GetProperty("Descriptor").GetProperty("digest").GetString() ?? "";
+    }
+
     /// <summary>Deletes an image, or only its name when it has others. Docker refuses when a container uses it.</summary>
     public Task RemoveImageAsync(string key, CancellationToken ct = default) => SendAsync(HttpMethod.Delete, $"images/{key}", ct, patience: Long);
 

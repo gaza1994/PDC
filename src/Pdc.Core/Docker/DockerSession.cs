@@ -36,7 +36,7 @@ public sealed class DockerSession : IDisposable
     /// <summary>Connects, or throws with a reason worth showing.</summary>
     public async Task ConnectAsync(CancellationToken ct = default)
     {
-        const string hello = "cat /etc/pdc-docker 2>/dev/null; true";
+        var hello = _machine.Added ? $"cat {DockerScripts.OwnFolder}/version 2>/dev/null; true" : "cat /etc/pdc-docker 2>/dev/null; true";
         var r = await _ssh.RunAsync(hello, null, TimeSpan.FromSeconds(20), ct: ct);
         if (!r.Ok && await _findAddress(ct) is { } ip && ip != _machine.Address)
         {
@@ -48,7 +48,14 @@ public sealed class DockerSession : IDisposable
             if (r.Ok) _save();
         }
         if (!r.Ok) throw new IOException($"Couldn't connect to {_machine.Name} at {_machine.Address}: {r.Last}");
-        if (r.Output.Trim() != DockerScripts.HelpersVersion)
+        if (_machine.Added)
+        {
+            var ok = await _ssh.RunAsync("sh -s", DockerScripts.Check, TimeSpan.FromSeconds(30), ct: ct);
+            if (!ok.Ok) throw new IOException(ok.Last);
+            if (r.Output.Trim() != DockerScripts.OwnVersion && await _ssh.RunAsync("sh -s", DockerScripts.OwnHelpers, TimeSpan.FromSeconds(20), ct: ct) is { Ok: false } bad)
+                throw new IOException($"Couldn't put PDC's helpers on {_machine.Name}: {bad.Last}");
+        }
+        else if (r.Output.Trim() != DockerScripts.HelpersVersion)
         {
             var u = await _ssh.RunAsync(DockerScripts.RunAsRoot, DockerScripts.Helpers, TimeSpan.FromMinutes(1), ct: ct);
             if (!u.Ok) throw new IOException($"Couldn't update PDC's helpers on {_machine.Name}: {u.Last}");
@@ -57,7 +64,7 @@ public sealed class DockerSession : IDisposable
     }
 
     /// <summary>The last week of figures, in ten-minute blocks.</summary>
-    public async Task<IReadOnlyList<DockerUsage>> WeekAsync(CancellationToken ct = default) =>
+    public async Task<IReadOnlyList<DockerUsage>> WeekAsync(CancellationToken ct = default) => _machine.Added ? [] :
         DockerUsage.ParseAll((await _ssh.RunAsync(DockerScripts.ReadUsage, null, TimeSpan.FromSeconds(30), ct: ct)).Output);
 
     /// <summary>Starts streaming figures. Costs the machine a little, so only while someone is looking.</summary>

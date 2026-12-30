@@ -6,6 +6,8 @@ so PDC's real setup and connection code runs, without a VM, Docker or network be
 Nothing is installed or run anywhere. Set DEMO_FAIL=install before starting the demo server to see
 setup fail once at that step.
 Set DEMO_DOCKER=ready to start with the Docker machine (VM 105) already set up.
+Any other running guest can be added as "a machine I already have": they all share a second Docker,
+on the next port, with a couple of containers of its own.
 """
 import base64
 import hashlib
@@ -14,6 +16,7 @@ import os
 import re
 import shlex
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -22,6 +25,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("DEMO_DOCKER_PORT", "8007"))
+SECOND = bool(os.environ.get("DEMO_SECOND"))  # this process is the second Docker
 MARK = "PDC Docker machine"
 IP = "192.168.1.45"
 
@@ -47,6 +51,17 @@ EXAMPLES = [
     container(6, "uptime-kuma", "louislam/uptime-kuma:1", "running", "Up 9 days", "", [(3001, 3001)], 0.4, 118),
     container(7, "it-tools", "corentinth/it-tools:latest", "exited", "Exited (0) 5 days ago", "", []),
 ]
+
+
+if SECOND:
+    EXAMPLES = [container(8, "whoami", "traefik/whoami:latest", "running", "Up 3 weeks", "", [(8081, 80)], 0.1, 12),
+                container(9, "backup-job", "alpine:3", "exited", "Exited (1) 2 hours ago", "", [])]
+NEWER = {"lscr.io/linuxserver/sonarr:latest", "louislam/uptime-kuma:1", "corentinth/it-tools:latest"}
+
+
+def latest(ref):
+    """What the registry has under that name now."""
+    return image_id(ref, 1 if ref in NEWER else 0)
 
 
 # What inspect says beyond the list: settings, mounts, exit code.
@@ -167,9 +182,16 @@ class State:
         self.containers = []
         self.images = {r: {"id": image_id(r), "size": z} for r, z in (("jellyfin/jellyfin:latest", 1_100_000_000), ("lscr.io/linuxserver/sonarr:latest", 210_000_000), ("ghcr.io/immich-app/immich-server:release", 1_600_000_000),
                        ("postgres:16", 430_000_000), ("ghcr.io/immich-app/immich-machine-learning:release", 1_300_000_000), ("louislam/uptime-kuma:1", 440_000_000), ("corentinth/it-tools:latest", 60_000_000), ("nextcloud:29", 1_300_000_000), ("mariadb:11", 400_000_000))}
+        if SECOND:
+            self.files = {}
+            self.images = {r: {"id": image_id(r), "size": z} for r, z in (("traefik/whoami:latest", 7_000_000), ("alpine:3", 8_000_000))}
         self.old = []  # [id, name, size] of versions whose name has moved on
         self.volumes = {**{v: v.split("_")[0] if "_" in v else "" for v in SIZES}, "old-notes": "", "7f" * 32: ""}
+        if SECOND:
+            self.volumes = {}
         self.nets = {"bridge": "172.17.0.0/16", "host": "", "none": "", "media_default": "172.18.0.0/16", "photos_default": "172.19.0.0/16", "tests_default": "172.20.0.0/16"}
+        if SECOND:
+            self.nets = {"bridge": "172.17.0.0/16", "host": "", "none": ""}
         self.fail = os.environ.get("DEMO_FAIL", "")
         if os.environ.get("DEMO_DOCKER") == "ready":
             self.vm = {"vmid": 105, "status": "running", "disk": 40, "cfg": {"name": "docker", "description": MARK, "memory": "4096", "vcpus": "2", "cores": "4", "scsi0": "local-lvm:vm-105-disk-0,size=40G"}}
@@ -182,13 +204,13 @@ class State:
         return self.containers
 
     def pull(self, ref):
-        """The first pull of an image that's there finds a newer one; after that it's up to date."""
+        """The first pull of an image in NEWER finds a newer one; after that it's up to date."""
         i = self.images.get(ref)
         if not i:
             self.images[ref] = {"id": image_id(ref), "size": 187_000_000}
             return "Downloaded newer image for " + ref
-        new = image_id(ref, 1)
-        if i["id"] == new or ref.startswith("postgres"):
+        new = latest(ref)
+        if i["id"] == new:
             return "Image is up to date for " + ref
         self.old.append([i["id"], ref.split(":")[0], i["size"]])
         i["id"] = new
@@ -286,7 +308,7 @@ class Engine(BaseHTTPRequestHandler):
             return self._send(200, [listed(c) for c in STATE.list()])
         if path == "images/json":
             now = int(time.time()) - 40 * 86400
-            return self._send(200, [{"Id": i["id"], "RepoTags": [r], "RepoDigests": [], "Size": i["size"], "Created": now} for r, i in STATE.images.items()]
+            return self._send(200, [{"Id": i["id"], "RepoTags": [r], "RepoDigests": [r.rsplit(":", 1)[0] + "@" + i["id"]], "Size": i["size"], "Created": now} for r, i in STATE.images.items()]
                               + [{"Id": a, "RepoTags": [], "RepoDigests": [n + "@sha256:0"], "Size": z, "Created": now - 9 * 86400} for a, n, z in STATE.old])
         if path == "volumes":
             return self._send(200, {"Volumes": [{"Name": v, "Driver": "local", "CreatedAt": "2026-11-02T10:00:00Z", "Labels": {"com.docker.compose.project": s} if s else {}} for v, s in STATE.volumes.items()]})
@@ -299,6 +321,9 @@ class Engine(BaseHTTPRequestHandler):
             return self._send(200, {"Volumes": [{"Name": k, "UsageData": {"Size": v, "RefCount": 1}} for k, v in SIZES.items() if k in STATE.volumes]})
         if path == "demo/files":
             return self._send(200, STATE.files if STATE.list() or STATE.made > 100 else {})
+        if p[0] == "distribution":
+            time.sleep(0.2)
+            return self._send(200, {"Descriptor": {"digest": latest("/".join(p[1:-1]))}})
         if p[0] == "images":
             ref = "/".join(p[1:-1])
             iid = STATE.images[ref]["id"] if ref in STATE.images else ref
@@ -515,6 +540,14 @@ def stack(q):
 def start():
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Engine)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    # The second one ends when its standard input does, so it can't outlive this one.
+    start.second = subprocess.Popen([sys.executable, os.path.abspath(__file__), "second"], stdin=subprocess.PIPE,
+                                    env={**os.environ, "DEMO_SECOND": "1", "DEMO_DOCKER": "ready", "DEMO_DOCKER_PORT": str(PORT + 1)})
+
+
+def second():
+    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORT), Engine).serve_forever, daemon=True).start()
+    sys.stdin.read()
 
 
 # -------------------------------------------------------------------- the pretend ssh
@@ -606,6 +639,9 @@ def say(text):
 
 
 def ssh(args):
+    global PORT
+    if "-F" in args and re.search(r"User root\b", open(args[args.index("-F") + 1], encoding="utf-8").read()):
+        PORT += 1  # a machine that was added
     tty = "-t" in args
     args = [a for a in args if a != "-t"]
     command = " ".join(args[args.index("pdc-docker") + 1:]) if "pdc-docker" in args else ""
@@ -658,7 +694,9 @@ def ssh(args):
     elif "hello-world" in command:
         time.sleep(2)
         say("Hello from Docker!")
-    elif "/etc/pdc-docker" in command:
+    elif "docker info -f" in command:
+        say("63")
+    elif "/etc/pdc-docker" in command or ".pdc/version" in command:
         say("2")
     elif "/var/lib/pdc/usage" in command:
         # A week in ten-minute blocks, with a busy evening that nearly filled the memory.
@@ -668,6 +706,12 @@ def ssh(args):
             share = 0.91 if i == 300 else 0.58 + 0.2 * (hour in (3, 4, 5))
             print(now - i * 600, 40 + 30 * (hour in (3, 4)), 2, int(mt * share), mt, 21 * 1048576, 39 * 1048576)
     elif command == "sh -s":
+        first = sys.stdin.readline()
+        if first.startswith("command -v docker"):
+            say("ok")
+            return 0
+        if first.startswith(("set -e", "f=$HOME")):
+            return 0
         while True:
             f = ask("demo")
             for cid, cpu, mem in f["stats"]:
@@ -682,7 +726,7 @@ def ssh(args):
 
 if __name__ == "__main__":
     try:
-        sys.exit(ssh(sys.argv[1:]))
+        sys.exit(second() if sys.argv[1:] == ["second"] else ssh(sys.argv[1:]))
     except (KeyboardInterrupt, BrokenPipeError, EOFError):
         sys.exit(1)
     except OSError as ex:

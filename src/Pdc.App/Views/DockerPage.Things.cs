@@ -76,7 +76,7 @@ public sealed partial class DockerPage
             var g = Row(widths, i == t.Images[^1]);
             var name = Text(i.Name, size: 12, mono: true);
             ToolTipService.SetToolTip(name, $"{i.Name}\n{i.Id}");
-            Put(g, 0, name);
+            Put(g, 0, Marked(name, Docker.HasNewer(i)));
             Put(g, 1, Text(Fmt.Bytes(i.Size)));
             Put(g, 2, Text(i.Created.LocalDateTime.ToString("d MMM yyyy")));
             Put(g, 3, Users(used[i]));
@@ -91,8 +91,17 @@ public sealed partial class DockerPage
         if (unused.Count > 0)
             page.Children.Add(Notice("PdcBorderBrush", $"Up to {Fmt.Bytes(unused.DistinctBy(i => i.Id).Sum(i => i.Size))} can be freed", $"{unused.Count} image{(unused.Count == 1 ? " isn't" : "s aren't")} used by any container. {(unused.Count == 1 ? "It downloads again if you ever need it" : "They download again if you ever need them")}.",
                 Ui.Button("Clean up…", CleanImagesAsync)));
-        page.Children.Add(Card("Images", rows, Ui.Button("Download an image…", PullAsync)));
+        page.Children.Add(Card("Images", rows, Buttons(
+            t.Images.Any(ImageUpdates.CanCheck) ? Ui.Button("Check for updates", CheckForUpdatesAsync, tip: "PDC also checks by itself, twice a day. Nothing is downloaded until you press Update.") : null,
+            Ui.Button("Download an image…", PullAsync))));
         return page;
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        await Dialogs.WhileWorkingAsync(XamlRoot, "Checking for updates", "Asking where each image came from…", Docker.CheckImagesAsync(all: true));
+        if (Docker.ImageCheckProblem is { } why) _state.Error("Couldn't check every image", why);
+        else _state.Info("Docker", Docker.Newer.Count switch { 0 => "Every image is up to date.", 1 => $"{Docker.Newer[0].Name} has a newer version.", var n => $"{n} images have newer versions." });
     }
 
     private async Task PullAsync()

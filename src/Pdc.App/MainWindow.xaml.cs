@@ -167,6 +167,10 @@ public sealed partial class MainWindow : Window
                 if (ContentFrame.Content is not StackPage) ContentFrame.Navigate(typeof(StackPage), arg);
                 (ContentFrame.Content as StackPage)?.Show(arg as string ?? "", tab ?? (_navKey == "stack" ? null : "summary"));
                 break;
+            case "docker" when tab is not null:
+                if (ContentFrame.Content is DockerPage dp) dp.ShowTab(tab);
+                else ContentFrame.Navigate(typeof(DockerPage), tab);
+                break;
             default:
                 if (!_pages.TryGetValue(key, out var type)) return;
                 if (ContentFrame.CurrentSourcePageType != type) ContentFrame.Navigate(type);

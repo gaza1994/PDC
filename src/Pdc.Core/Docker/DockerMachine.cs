@@ -52,6 +52,15 @@ public sealed class DockerMachine
     /// <summary>The boot output was already watched once without finding an address.</summary>
     public bool AddressMissed { get; set; }
     public string? BackupNote { get; set; }
+    /// <summary>One you already had, which PDC only signs in to. It never changes that VM or installs services on it.</summary>
+    public bool Added { get; set; }
+    /// <summary>Who PDC signs in as, and on which port.</summary>
+    public string User { get; set; } = UserName;
+    public int Port { get; set; } = 22;
+    /// <summary>The one being shown, when a host has several.</summary>
+    public bool Current { get; set; }
+    /// <summary>What the registries said about each image, so they're only asked now and then.</summary>
+    public Dictionary<string, ImageCheck> ImageChecks { get; set; } = [];
     public DockerSetupOptions Setup { get; set; } = new();
 
     /// <summary>In the VM's notes. PDC only ever deletes a VM that carries it.</summary>

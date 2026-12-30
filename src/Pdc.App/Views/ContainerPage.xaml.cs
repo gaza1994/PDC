@@ -126,7 +126,11 @@ public sealed partial class ContainerPage : Page
             foreach (var b in row.Children.OfType<Button>()) b.IsEnabled = busy is null;
             return row;
         });
-        _shell.Tell(!c.Failed || busy is not null ? null : Notice("PdcDangerBrush",
+        var newer = Docker.HasNewer(c);
+        _shell.Tell($"{c.Id}|{c.Failed}|{c.State}|{busy}|{newer}|{_tab == "logs"}|{(_details is { } x ? Why(x) : "")}", () => busy is not null || !(c.Failed || newer) ? null
+            : !c.Failed ? Notice("PdcBorderBrush", "A newer version of its image is available", c.Stack.Length > 0 ? $"Updating restarts whatever changed in the stack \"{c.Stack}\". Volumes and folders are kept." : null,
+                c.Stack.Length > 0 ? Ui.Button("Open its stack", () => { App.MainWindow?.Navigate("stack", c.Stack); return Task.CompletedTask; }) : Ui.Button("Update…", () => UpdateAsync(c)))
+            : Notice("PdcDangerBrush",
             c.State == "restarting" ? $"{c.Name} keeps stopping and restarting" : $"{c.Name} stopped with an error",
             _details is { } d ? Why(d) : null,
             _tab == "logs" ? new StackPanel() : Ui.Button("See its log", () => { _tab = "logs"; Update(); return Task.CompletedTask; })));

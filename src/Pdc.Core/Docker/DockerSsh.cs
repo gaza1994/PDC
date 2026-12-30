@@ -51,7 +51,8 @@ public sealed class DockerSsh(DockerMachine machine, string sshExe, string? dire
         return $"""
             Host {Alias}
               HostName {machine.Address}
-              User {DockerMachine.UserName}
+              User {machine.User}
+              Port {machine.Port}
               IdentityFile {Q(KeyFile)}
               IdentitiesOnly yes
               IdentityAgent none

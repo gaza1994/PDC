@@ -5,6 +5,9 @@ namespace Pdc.Core.Docker;
 /// <summary>An image on the machine. Reference: how to ask for it, or empty for an older version whose name has moved on.</summary>
 public sealed record DockerImage(string Id, string Reference, string Name, long Size, DateTimeOffset Created)
 {
+    /// <summary>What the registry calls exactly this version, one for each place it came from. None when it was built here.</summary>
+    public IReadOnlyList<string> Digests { get; init; } = [];
+
     /// <summary>What to call it when deleting or running it.</summary>
     public string Key => Reference.Length > 0 ? Reference : Id;
 
@@ -27,7 +30,8 @@ public sealed record DockerImage(string Id, string Reference, string Name, long 
             var id = e.GetProperty("Id").GetString()!;
             var (size, made) = (e.GetProperty("Size").GetInt64(), DateTimeOffset.FromUnixTimeSeconds(e.GetProperty("Created").GetInt64()));
             var tags = L("RepoTags");
-            if (tags.Count > 0) all.AddRange(tags.Select(t => new DockerImage(id, t, t, size, made)));
+            var digests = L("RepoDigests").Select(d => d.Split('@')[^1]).Distinct().ToList();
+            if (tags.Count > 0) all.AddRange(tags.Select(t => new DockerImage(id, t, t, size, made) { Digests = digests }));
             else all.Add(new DockerImage(id, "", L("RepoDigests").FirstOrDefault()?.Split('@')[0] is { } n ? n + " (older version)" : id.Replace("sha256:", "")[..12], size, made));
         }
         return all.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();

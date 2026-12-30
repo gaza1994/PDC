@@ -34,12 +34,13 @@ public sealed record DockerFigures(DockerUsage Machine, IReadOnlyDictionary<stri
 /// <summary>The Docker Engine API, over whatever HttpClient it's given.</summary>
 public sealed partial class DockerClient(HttpClient http)
 {
-    private async Task<string> SendAsync(HttpMethod method, string path, CancellationToken ct, System.Text.Json.Nodes.JsonNode? what = null, TimeSpan? patience = null)
+    private async Task<string> SendAsync(HttpMethod method, string path, CancellationToken ct, System.Text.Json.Nodes.JsonNode? what = null, TimeSpan? patience = null, string? auth = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(patience ?? TimeSpan.FromSeconds(60));
         using var req = new HttpRequestMessage(method, path);
         if (what is not null) req.Content = new StringContent(what.ToJsonString(), Encoding.UTF8, "application/json");
+        if (auth is not null) req.Headers.Add("X-Registry-Auth", auth);
         using var r = await http.SendAsync(req, limit.Token);
         var body = await r.Content.ReadAsStringAsync(limit.Token);
         // 304: already in the state you asked for.

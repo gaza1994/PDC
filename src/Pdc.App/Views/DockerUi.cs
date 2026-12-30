@@ -192,6 +192,20 @@ internal static class DockerUi
         return new Border { BorderBrush = Ui.Brush(brush), BorderThickness = new Thickness(1), Background = Ui.Brush("PdcSurfaceBrush"), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 11, 16, 11), Child = g };
     }
 
+    /// <summary>Text with a small "Update" mark beside it when there's a newer version.</summary>
+    public static FrameworkElement Marked(TextBlock text, bool newer, string tip = "A newer version is available")
+    {
+        if (!newer) return text;
+        var g = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(text);
+        var mark = new Border { Background = Ui.Brush("PdcAccentSubtleBrush"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), VerticalAlignment = VerticalAlignment.Center, Child = Text("Update", "PdcAccentTextBrush", 11) };
+        ToolTipService.SetToolTip(mark, tip);
+        Put(g, 1, mark);
+        return g;
+    }
+
     public static (string Text, string Brush) StateOf(DockerContainer c, string? busy) =>
         (busy ?? (c.State == "exited" ? "stopped" : c.State), busy is not null ? "PdcBusyBrush" : c.IsRunning ? "PdcRunningBrush" : c.Failed ? "PdcDangerBrush" : "PdcStoppedBrush");
 

@@ -99,7 +99,7 @@ public sealed partial class StackPage : Page
         if (_tab != "logs") StopLog();
         if (_tab == "compose") { Compose(s!); return; }
         if (_tab == "logs") { Logs(s!); return; }
-        var want = string.Join(";", s!.Containers.Select(c => DockerService.Signature(c) + Docker.Busy.GetValueOrDefault(c.Id))) + s.File + _mounts.Count + _mountsFor;
+        var want = string.Join(";", s!.Containers.Select(c => DockerService.Signature(c) + Docker.Busy.GetValueOrDefault(c.Id))) + s.File + _mounts.Count + _mountsFor + Docker.NewerSignature;
         if (want == _shown) return;
         _shown = want;
         _shell.Host.Content = Summary(s);
@@ -197,7 +197,7 @@ public sealed partial class StackPage : Page
             Put(g, 1, State(said, brush));
             var image = Text(c.Image, size: 12, mono: true);
             ToolTipService.SetToolTip(image, c.Image);
-            Put(g, 2, image);
+            Put(g, 2, Marked(image, Docker.HasNewer(c), "A newer version is available. Update, above, fetches it."));
             Put(g, 3, Ports(Docker, c, 3));
             var cell = (Text("–", size: 12, mono: true), Text("–", size: 12, mono: true));
             Put(g, 4, cell.Item1);

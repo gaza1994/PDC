@@ -44,8 +44,14 @@ internal sealed class DockerShell
     /// <summary>Replaces the buttons, when what they depend on changed.</summary>
     public void Actions(string signature, Func<UIElement> make) { if (signature != _acts) { _acts = signature; Banner.Actions = make(); } }
 
+    private string _told = "";
+
+    /// <summary>Replaces the notice only when what it says changed, so its buttons stay put under the mouse.</summary>
+    public void Tell(string signature, Func<UIElement?> make) { if (signature != _told) { Tell(make()); _told = signature; } }
+
     public void Tell(UIElement? notice)
     {
+        _told = "";
         Notice.Content = notice;
         Notice.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
     }

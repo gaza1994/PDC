@@ -18,6 +18,9 @@ public sealed partial class DockerPage
     {
         _banner.Title = "Set up Docker";
         _banner.Subtitle = "One click makes a small VM with Docker on it. After that, manage your containers from here.";
+        _banner.Actions = Buttons(
+            Ui.Button("Use a machine I already have…", () => { Add(View.Own); return Task.CompletedTask; }, tip: "A VM, container or other computer that already runs Docker"),
+            _adding is null ? null : Ui.Button("Cancel", () => { Add(null); return Task.CompletedTask; }));
         var ring = Ui.Ring();
         Body.Children.Add(ring);
         try
@@ -67,7 +70,7 @@ public sealed partial class DockerPage
         var spare = DockerAdvice.SpareMemoryGb(node.MaxMem, _state.Guests.Where(g => g.Node == node.Name && g.IsRunning).Select(g => g.MaxMem));
 
         // ------------------------------------------------ the machine
-        var name = new TextBox { Header = "Name", Text = "docker", CornerRadius = new CornerRadius(6) };
+        var name = new TextBox { Header = "Name", Text = FreeName(), CornerRadius = new CornerRadius(6) };
         var cores = Number("Cores", Math.Min(2, Math.Max(1, node.MaxCpu)), 1, Math.Max(1, node.MaxCpu));
         var memory = Number("Memory (GB)", 4, 2, Math.Max(2, node.MaxMem >> 30));
         var disk = Number("Disk (GB)", 40, 10, 64000, 10);
@@ -236,6 +239,7 @@ public sealed partial class DockerPage
             problem.Text = wrong ?? "";
             problem.Visibility = wrong is null ? Visibility.Collapsed : Visibility.Visible;
             if (wrong is not null) return;
+            if (Docker.WhyNotSwitch is { } busy) { problem.Text = busy; problem.Visibility = Visibility.Visible; return; }
             Docker.BeginSetup(new DockerSetupOptions
             {
                 Name = name.Text.Trim(), Node = node.Name, Cores = (int)cores.Value, MemoryGb = (int)memory.Value, DiskGb = (int)disk.Value,
@@ -328,6 +332,7 @@ public sealed partial class DockerPage
         _banner.Subtitle = Docker.SettingUp ? $"Step {at + 1} of {DockerSetup.Steps.Count}. You can carry on using PDC while this runs."
             : failed is not null ? $"It stopped at step {at + 1} of {DockerSetup.Steps.Count}. Nothing is lost." : "Set-up was interrupted. PDC can carry on where it left off.";
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (Docker.Machines.Count > 1 && !Docker.SettingUp) actions.Children.Add(MachinesMenu());
         if (m.VmId > 0 && m.StepsDone >= 3) actions.Children.Add(OpenVm());
         if (Docker.SettingUp) actions.Children.Add(Ui.Button("Stop set-up", StopAsync));
         else

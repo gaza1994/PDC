@@ -10,7 +10,7 @@ namespace Pdc.App.Services;
 /// The Docker machine belonging to the current connection: setting it up, staying connected to it and
 /// giving it more resources. Lives outside the page, so setup carries on while you look elsewhere.
 /// </summary>
-public sealed class DockerService(AppState state) : IDockerSetupHost
+public sealed partial class DockerService(AppState state) : IDockerSetupHost
 {
     private readonly List<string> _lines = [];
     private DockerSsh? _ssh;
@@ -23,7 +23,9 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     /// <summary>New CPU and memory figures. On the UI thread.</summary>
     public event Action? Figures;
 
-    public DockerMachine? Machine => state.Settings.DockerMachines.FirstOrDefault(m => m.ProfileId == state.Profile?.Id);
+    /// <summary>This host's Docker machines, and the one being shown.</summary>
+    public IReadOnlyList<DockerMachine> Machines => state.Settings.DockerMachines.Where(m => m.ProfileId == state.Profile?.Id).ToList();
+    public DockerMachine? Machine => Machines is var all ? all.FirstOrDefault(m => m.Current) ?? all.FirstOrDefault() : null;
     public Guest? Vm => Machine is { VmId: > 0 } m ? state.Guests.FirstOrDefault(g => g.VmId == m.VmId) : null;
 
     // ---------------------------------------------------------------- setup
@@ -35,8 +37,8 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
 
     public void BeginSetup(DockerSetupOptions options)
     {
-        if (Machine is not null || state.Profile is not { } p) return;
-        state.Settings.DockerMachines.Add(new DockerMachine { ProfileId = p.Id, Name = options.Name, Node = options.Node, Setup = options });
+        if (state.Profile is not { } p || WhyNotSwitch is not null) return;
+        Show(new DockerMachine { ProfileId = p.Id, Name = options.Name, Node = options.Node, Setup = options });
         _lines.Clear();
         ContinueSetup();
     }
@@ -105,6 +107,8 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
         SetupFailure = null;
         Setup = null;
         Raise();
+        // The next one takes its place, if there is one.
+        _ = ConnectAsync();
     }
 
     private void Raise() => (_ui ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread())?.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => Changed?.Invoke()));
@@ -148,13 +152,14 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     public DockerRoom? Room { get; private set; }
     public string? RoomProblem { get; private set; }
 
-    public async Task ConnectAsync()
+    /// <param name="quietly">Trying again by itself: the last problem stays on show until this works.</param>
+    public async Task ConnectAsync(bool quietly = false)
     {
         if (Machine is not { Ready: true } m || Connecting || Session is not null) return;
         _ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        StartKeepingUp();
         Connecting = true;
-        ConnectError = null;
-        Raise();
+        if (!quietly) { ConnectError = null; Raise(); }
         DockerSession? s = null;
         try
         {
@@ -163,31 +168,35 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             if (Machine != m) { s.Dispose(); return; } // signed out meanwhile
             s.FiguresChanged += () => _ui.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => { if (Session == s) { Remember(s); Figures?.Invoke(); } }));
             Session = s;
+            ConnectError = null;
             Stacks = new DockerStacks(s.Ssh.RunAsync);
             Jobs = new DockerJobs(s.Ssh.RunAsync);
             if (_looking > 0) s.StartWatching();
             await RefreshStackFilesAsync();
             await RefreshContainersAsync();
             await RefreshThingsAsync();
+            _ = RefreshRoomAsync();
+            _ = CheckImagesAsync(all: false);
         }
         catch (Exception ex)
         {
             s?.Dispose();
-            Session = null;
-            ConnectError = ex.Message;
-            Log.Write($"Docker connection failed: {ex}");
+            if (Machine == m)
+            {
+                Session = null;
+                if (ConnectError != ex.Message) Log.Write($"Docker connection failed: {ex}");
+                ConnectError = ex.Message;
+            }
         }
         finally { Connecting = false; Raise(); }
+        // Another machine was chosen while this one was connecting.
+        if (Machine is { Ready: true } now && now != m) await ConnectAsync();
     }
 
     private async Task<string?> FindAddressAsync(CancellationToken ct)
     {
         if (Vm is not { IsRunning: true } vm || state.Client is not { } c) return null;
-        try
-        {
-            // Docker's own networks (172.17.0.1 and so on) are listed too, always after the real one.
-            return (await c.GetGuestIpv4Async(vm, ct)).FirstOrDefault(ip => !ip.StartsWith("127.", StringComparison.Ordinal) && !ip.StartsWith("169.254.", StringComparison.Ordinal));
-        }
+        try { return DockerJoin.Best(await c.GetGuestIpv4Async(vm, ct)); }
         catch { return null; }
     }
 
@@ -221,6 +230,9 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     public void Disconnect()
     {
         StopSetup();
+        _keepUp?.Stop();
+        _keepUp = null;
+        (_diskPercent, ImageCheckProblem) = (0, null);
         Session?.Dispose();
         Session = null;
         ConnectError = null;
@@ -456,7 +468,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     public void OpenTerminal(string title, params string[] command)
     {
         if (_ssh is null || Machine is not { } m) return;
-        try { ConsoleLauncher.Start(state.Launcher.Docker(Ssh(m).TerminalArgs(command), title)); }
+        try { ConsoleLauncher.Start(state.Launcher.Docker(Ssh(m).TerminalArgs(m.Added && command.Length > 0 ? [$"{DockerScripts.OwnFolder}/{command[0]}", .. command[1..]] : command), title)); }
         catch (Exception ex) { state.Error("Could not open a terminal", ex.Message); }
     }
 
@@ -465,6 +477,18 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     /// <summary>Loads the week's figures and what the host has to spare.</summary>
     public async Task RefreshRoomAsync()
     {
+        if (Machine is { Added: true } && Session is { } own)
+        {
+            try
+            {
+                var r = await own.Ssh.RunAsync(DockerScripts.DiskFull, null, TimeSpan.FromSeconds(20));
+                if (Session != own || !int.TryParse(r.Output.Trim(), out var full) || full == _diskPercent) return;
+                _diskPercent = full;
+                Raise();
+            }
+            catch (Exception ex) { Log.Write($"Docker: reading the disk failed: {ex.Message}"); }
+            return;
+        }
         if (Session is not { } s || Vm is not { } vm || state.Client is not { } c) return;
         try
         {

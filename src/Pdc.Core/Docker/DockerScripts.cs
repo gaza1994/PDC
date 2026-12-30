@@ -47,28 +47,14 @@ public static class DockerScripts
         """;
 
     /// <summary>Small helpers PDC uses: a shell opener, a disk grower, and a week of usage figures.</summary>
-    public const string Helpers = """
+    public static readonly string Helpers = $$"""
         # New cores arrive switched off on Debian: switch them on by themselves.
         cat > /etc/udev/rules.d/80-pdc-cores.rules <<'PDC'
         SUBSYSTEM=="cpu", ACTION=="add", TEST=="online", ATTR{online}=="0", ATTR{online}="1"
         PDC
         udevadm control --reload || true
 
-        cat > /usr/local/bin/pdc-shell <<'PDC'
-        #!/bin/sh
-        # pdc-shell CONTAINER: the best shell the container has.
-        if docker exec "$1" bash -c true 2>/dev/null; then exec docker exec -it "$1" bash; fi
-        if docker exec "$1" sh -c true 2>/dev/null; then exec docker exec -it "$1" sh; fi
-        echo "This container has no shell. Some images leave it out on purpose."
-        printf 'Press Enter to close. '; read x
-        PDC
-
-        cat > /usr/local/bin/pdc-logs <<'PDC'
-        #!/bin/sh
-        # pdc-logs CONTAINER: recent output, then live.
-        docker logs -f --tail 500 "$1"
-        printf '\n[The container has stopped. Press Enter to close.] '; read x
-        PDC
+        {{Tools("/usr/local/bin")}}
 
         cat > /usr/local/sbin/pdc-grow-disk <<'PDC'
         #!/bin/sh
@@ -120,6 +106,90 @@ public static class DockerScripts
         systemctl restart pdc-usage
         echo 2 > /etc/pdc-docker
         """;
+
+    /// <summary>What opens a container's shell and logs in a terminal.</summary>
+    private static string Tools(string folder) => $$"""
+        cat > {{folder}}/pdc-shell <<'PDC'
+        #!/bin/sh
+        # pdc-shell CONTAINER: the best shell the container has.
+        if docker exec "$1" bash -c true 2>/dev/null; then exec docker exec -it "$1" bash; fi
+        if docker exec "$1" sh -c true 2>/dev/null; then exec docker exec -it "$1" sh; fi
+        echo "This container has no shell. Some images leave it out on purpose."
+        printf 'Press Enter to close. '; read x
+        PDC
+
+        cat > {{folder}}/pdc-logs <<'PDC'
+        #!/bin/sh
+        # pdc-logs CONTAINER: recent output, then live.
+        docker logs -f --tail 500 "$1"
+        printf '\n[The container has stopped. Press Enter to close.] '; read x
+        PDC
+        """;
+
+    // ---------------------------------------------------------------- machines you already had
+
+    /// <summary>Where PDC's two little tools go on a machine it didn't make: in its own folder, and nothing else.</summary>
+    public const string OwnFolder = ".pdc";
+    public const string OwnVersion = "1";
+
+    public static readonly string OwnHelpers = $$"""
+        set -e
+        mkdir -p "$HOME/{{OwnFolder}}"
+        cd "$HOME/{{OwnFolder}}"
+        {{Tools(".")}}
+        chmod 755 pdc-shell pdc-logs
+        echo {{OwnVersion}} > version
+        """;
+
+    private const string NeedsDocker = """
+        command -v docker > /dev/null || { echo "Docker isn't installed on that machine."; exit 1; }
+        docker info > /dev/null 2>&1 || { echo "Docker is installed there, but isn't running."; exit 1; }
+        docker compose version > /dev/null 2>&1 || { echo "That machine needs Docker's Compose plugin. It's usually called docker-compose-plugin."; exit 1; }
+        """;
+
+    /// <summary>Whether PDC can use this machine. Changes nothing.</summary>
+    public const string Check = NeedsDocker + "\necho ok\n";
+
+    /// <summary>What a machine prints once PDC's key is in, followed by its SSH identity.</summary>
+    public const string LetIn = "PDC can sign in now.";
+
+    /// <summary>Run as root on a machine you already have: checks it can be used, then allows PDC's key.</summary>
+    public static string LetInScript(string publicKey) => $$"""
+        [ "$(id -u)" = 0 ] || { echo "This has to be run as root."; exit 1; }
+        {{NeedsDocker}}
+        PATH="$PATH:/usr/sbin:/sbin"
+        command -v sshd > /dev/null || { echo "That machine has no SSH server. Install openssh-server on it first."; exit 1; }
+        if sshd -T 2>/dev/null | grep -qi '^permitrootlogin no'; then echo "Its SSH server doesn't let root sign in. Set PermitRootLogin to prohibit-password in /etc/ssh/sshd_config, then restart ssh."; exit 1; fi
+        umask 077
+        d=$(eval echo ~root)/.ssh
+        f=$d/authorized_keys
+        mkdir -p "$d"
+        if ! grep -qF '{{publicKey}}' "$f" 2>/dev/null; then
+          # A last line without its line ending would swallow the new one.
+          if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f"; fi
+          echo '{{publicKey}}' >> "$f"
+        fi
+        if command -v restorecon > /dev/null; then restorecon -R "$d" > /dev/null 2>&1 || true; fi
+        echo "{{LetIn}}"
+        cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+        """;
+
+    /// <summary>The same as one line to paste into any shell on the machine.</summary>
+    public static string LetInCommand(string publicKey) =>
+        $"echo {Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(LetInScript(publicKey).ReplaceLineEndings("\n")))} | base64 -d | $(command -v sudo) sh";
+
+    /// <summary>Takes PDC's key and folder away again, leaving everything else.</summary>
+    public static string LeaveScript(string publicKey) => $$"""
+        f=$HOME/.ssh/authorized_keys
+        t=$(mktemp) || exit 1
+        grep -vF '{{publicKey}}' "$f" > "$t"
+        # Written into the same file, so its owner and permissions stay.
+        cat "$t" > "$f"; rm -f "$t"
+        rm -rf "$HOME/{{OwnFolder}}"
+        """;
+
+    /// <summary>How full the disk with Docker's files is, in percent.</summary>
+    public const string DiskFull = "df -kP \"$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)\" 2>/dev/null | awk 'NR==2{print int($3*100/($3+$4))}'";
 
     /// <summary>The week's figures, in blocks of ten minutes: highest memory, average CPU, latest disk.</summary>
     public const string ReadUsage =

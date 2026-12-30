@@ -16,12 +16,15 @@ namespace Pdc.App.Views;
 /// </summary>
 public sealed partial class DockerPage : Page
 {
-    private enum View { None, SetUp, Progress, Gone, Stopped, Connecting, Offline, Machine }
+    private enum View { None, SetUp, Progress, Gone, Stopped, Connecting, Offline, Machine, Own }
 
     private readonly AppState _state = AppState.Current;
     private DockerService Docker => _state.Docker;
     private readonly DispatcherTimer _slow = new() { Interval = TimeSpan.FromMinutes(5) };
     private View _view;
+    /// <summary>Adding another machine: a new one (SetUp) or one you already have (Own).</summary>
+    private View? _adding;
+    private string? _machine;
     private PageBanner _banner = new();
 
     public DockerPage()
@@ -36,6 +39,8 @@ public sealed partial class DockerPage : Page
         Docker.Figures += UpdateFigures;
         _state.InventoryChanged += OnInventory;
         _view = View.None;
+        _machine = Docker.Machine?.Id;
+        if (e.Parameter is string tab) _tab = tab;
         Docker.Look();
         _slow.Start();
         Update();
@@ -52,19 +57,36 @@ public sealed partial class DockerPage : Page
 
     private void OnInventory(object? sender, EventArgs e) => Update();
 
+    /// <summary>Opens a tab of the machine: overview, stacks, containers, images, volumes or networks.</summary>
+    public void ShowTab(string tab)
+    {
+        if (tab == _tab) return;
+        _tab = tab;
+        if (_view == View.Machine) Open(tab);
+    }
+
     private View Wanted()
     {
+        if (_adding is { } a) return a;
         if (Docker.Machine is not { } m) return View.SetUp;
         if (!m.Ready) return View.Progress;
         if (Docker.Session is not null) return View.Machine;
         if (Docker.Connecting) return View.Connecting;
+        if (m.VmId == 0) return View.Offline;
         if (Docker.Vm is not { } vm) return _state.Guests.Count == 0 ? View.Connecting : View.Gone;
         return vm.IsRunning ? View.Offline : View.Stopped;
     }
 
     private void Update()
     {
-        if (_state.Client is null) return;
+        if (_state.Client is null || Frame is null) return;
+        if (Docker.Machine?.Id != _machine)
+        {
+            // Another machine: start the page afresh, so nothing of the last one stays behind.
+            _machine = Docker.Machine?.Id;
+            Frame.Navigate(typeof(DockerPage));
+            return;
+        }
         var want = Wanted();
         if (want != _view)
         {
@@ -73,8 +95,10 @@ public sealed partial class DockerPage : Page
             Body.Children.Clear();
             _banner = new PageBanner { Title = "Docker", Glyph = "\uF158", Art = "docker" };
             Body.Children.Add(_banner);
+            if (want is View.Gone or View.Stopped or View.Offline) _banner.Actions = MachinesMenu();
             switch (want)
             {
+                case View.Own: BuildOwn(); break;
                 case View.SetUp: BuildSetUp(); break;
                 case View.Progress: BuildProgress(); break;
                 case View.Machine:
@@ -86,11 +110,11 @@ public sealed partial class DockerPage : Page
                     Body.Children.Add(Ui.Ring());
                     break;
                 case View.Gone:
-                    Message($"VM {Docker.Machine!.VmId} isn't on this host any more",
+                    Message($"{Docker.Machine!.Name} ({Docker.Machine.VmId}) isn't on this host any more",
                         "It was deleted or moved somewhere PDC can't see. You can forget it here and set up a new one.",
                         Ui.Button("Forget it", async () =>
                         {
-                            if (await Dialogs.ConfirmAsync(XamlRoot, "Forget this Docker machine?", "PDC deletes its key, so it can't sign in to that VM again, even if you restore it from a backup.", "Forget it", destructive: true))
+                            if (await Dialogs.ConfirmAsync(XamlRoot, "Forget this Docker machine?", "PDC deletes its key, so it can't sign in to that machine again, even if you restore it from a backup.", "Forget it", destructive: true))
                                 Docker.Forget();
                         }));
                     break;
@@ -100,7 +124,7 @@ public sealed partial class DockerPage : Page
                     break;
                 case View.Offline:
                     Message($"Can't reach {Docker.Machine!.Name}", Docker.ConnectError ?? "It may still be starting.",
-                        Ui.Button("Try again", () => Docker.ConnectAsync(), primary: true), OpenVm());
+                        Ui.Button("Try again", () => Docker.ConnectAsync(), primary: true), Docker.Vm is null ? new Grid() : OpenVm());
                     // Just started, or the connection dropped: give it a moment, then try by itself.
                     if (from != View.Connecting) _ = RetryAsync();
                     break;
@@ -130,5 +154,12 @@ public sealed partial class DockerPage : Page
         Body.Children.Add(new Border { Style = Ui.Style("PdcCard"), Child = s });
     }
 
-    private Button OpenVm() => Ui.Button($"Open VM {Docker.Machine!.VmId}", () => { App.MainWindow?.OpenGuest(Docker.Machine!.VmId); return Task.CompletedTask; });
+    private string Kind => Docker.Vm?.Type == Pdc.Core.Models.GuestType.Lxc ? "CT" : "VM";
+
+    private Button OpenVm()
+    {
+        var b = Ui.Button($"Open {Kind} {Docker.Machine!.VmId}", () => { App.MainWindow?.OpenGuest(Docker.Machine!.VmId); return Task.CompletedTask; });
+        if (Docker.Machine!.VmId == 0) b.Visibility = Visibility.Collapsed;
+        return b;
+    }
 }
