@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is built and checked against the demo, but not tried on a real host yet. See [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is done, and its owner reports it works on a real host. Phase 4 is next. See [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 
@@ -226,10 +226,10 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 **Checked on screen, against the demo**
 - Cleaning up images, the volume clean-up box, a new network, a new container, a port that's taken, **Paste docker run**, changing and renaming a container, a change that fails, and updating an image used by a single container and by a stack.
 
-**Still to be seen on a real host**
-- All of phase 3. The demo stands in for Docker, so a swap hasn't met the real one yet.
+**Tried on a real host**
+- Reported working on 2026-12-30, after being asked to try a new container, a change, a change that fails, cleaning up images and updating one.
 
-**Next:** try phase 3 on a real host, then phase 4.
+**Next:** phase 4.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.
