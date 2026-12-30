@@ -156,8 +156,10 @@ public sealed partial class DockerService
         try
         {
             // Worked on as a copy: settings can be saved at any moment.
+            var logins = Logins();
             var checks = new Dictionary<string, ImageCheck>(m.ImageChecks);
-            var why = await ImageUpdates.CheckAsync(t.Images, checks, all, DateTimeOffset.Now, r => s.Client.RemoteDigestAsync(r));
+            var why = await ImageUpdates.CheckAsync(t.Images, checks, all, DateTimeOffset.Now, r =>
+                s.Client.RemoteDigestAsync(r, logins.FirstOrDefault(l => l.Host == Registries.Of(r)) is { } l ? Registries.Header(l) : null));
             if (Session != s) return;
             (m.ImageChecks, ImageCheckProblem) = (checks, why);
             state.Store.Save(state.Settings);

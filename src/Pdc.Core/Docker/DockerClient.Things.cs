@@ -29,6 +29,10 @@ public sealed partial class DockerClient
                 .OrderBy(x => x.BuiltIn).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList());
     }
 
+    /// <summary>Tries an account. Throws with the registry's reason.</summary>
+    public Task TryLoginAsync(RegistryLogin login, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "auth", ct, System.Text.Json.Nodes.JsonNode.Parse(Registries.Body(login)), TimeSpan.FromSeconds(30));
+
     /// <summary>What an image's name means in its registry right now. Docker asks; nothing is downloaded.</summary>
     public async Task<string> RemoteDigestAsync(string reference, string? auth = null, CancellationToken ct = default)
     {

@@ -407,6 +407,6 @@ public sealed partial class DockerPage
             rows.Children.Add(g);
         }
         if (stacks.Count == 0) rows.Children.Add(Ui.Label("No stacks yet. A stack is one or more containers that belong together, described in one file you can change and keep."));
-        _tabHost.Content = Card("Stacks", rows);
+        _tabHost.Content = Card("Stacks", rows, Ui.Button("Import a stack…", () => DockerMoves.ImportStackAsync(XamlRoot, Docker), tip: "One that was exported from PDC, on this machine or another"));
     }
 }

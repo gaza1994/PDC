@@ -15,9 +15,11 @@ import json
 import os
 import re
 import shlex
+import io
 import socket
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.parse
@@ -350,6 +352,12 @@ class Engine(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n)) if n else {}
         p = url.path.strip("/").split("/")
+        if self.path == "/auth":
+            time.sleep(1)
+            bad = "bad" in body["password"]
+            return self._send(401 if bad else 200, {"message": "unauthorized: incorrect username or password"} if bad else {"Status": "Login Succeeded"})
+        if self.path == "/demo/move":
+            return self._send(200, move(body))
         if self.path == "/demo/job":
             return self._send(200, job(body))
         if p == ["volumes", "create"]:
@@ -523,6 +531,8 @@ def stack(q):
     STATE.list()
     STATE.files[name] = {"compose.yaml": q["compose"], ".env": q["env"]}
     STATE.made += 1
+    if not q.get("start", True):
+        return {"lines": ["Saved."], "code": 0}
     taken = {p["PublicPort"] for c in STATE.containers if c not in own and c["State"] == "running" and c["Names"][0][1:] != q["replaces"] for p in c["Ports"]}
     lines = ["Saved."]
     for s, v in services.items():
@@ -535,6 +545,32 @@ def stack(q):
         n = v["container_name"] or f"{name}-{s}-1"
         STATE.containers.append(container(STATE.made * 10 + i, n, v["image"], "running", "Up 1 second", name, [(int(b), int(a)) for a, b in v["ports"]], 0.7, 150, s))
     return {"lines": lines, "code": 0}
+
+
+def move(q):
+    """Exports and imports: what a stack uses, and images and volumes that arrived."""
+    if q["do"] == "look":
+        own = [c for c in STATE.list() if c["Labels"].get("com.docker.compose.project") == q["name"]]
+
+        def config(name):
+            mounts = {c["Labels"]["com.docker.compose.service"]: mounts_of(c) for c in own}
+            short = lambda n: n.removeprefix(q["name"] + "_")
+            return {"name": name, "volumes": {short(n): {"name": f"{name}_{short(n)}"} for l in mounts.values() for k, n, _, _ in l if k == "volume"},
+                    "services": {c["Labels"]["com.docker.compose.service"]: {"image": c["ref"], "volumes": [
+                        {"type": k, "source": short(n) if k == "volume" else n, "target": t} for k, n, t, _ in mounts[c["Labels"]["com.docker.compose.service"]]]} for c in own}}
+        return {"a": config(q["name"]), "b": config("pdc-name-check"), "volumes": list(STATE.volumes)}
+    if q["do"] == "load":
+        for r in q["images"]:
+            STATE.images[r] = {"id": image_id(r), "size": 187_000_000}
+    if q["do"] == "volume":
+        if q["name"] in STATE.volumes:
+            return {"code": 3}
+        STATE.volumes[q["name"]] = q["stack"]
+        SIZES[q["name"]] = q["size"]
+    if q["do"] == "undo":
+        for v in q["volumes"]:
+            STATE.volumes.pop(v, None)
+    return {"code": 0}
 
 
 def start():
@@ -581,6 +617,7 @@ def stacks(script):
         data = re.findall(r"^echo (\S*) \| base64 -d", script, re.M) if re.search(r"^echo \S+ \| base64 -d > .pdc-env", script, re.M) else [""] + re.findall(r"^echo (\S+) \| base64 -d", script, re.M)
         q["env"], q["compose"] = (base64.b64decode(x).decode() for x in data[:2])
         q["hash"] = (re.findall(r'= ([0-9a-f]{64}) \]', script) or [""])[0]
+        q["start"] = " up -d" in script
         q["replaces"] = (re.findall(r"^docker rename '([^']+)'", script, re.M) or [""])[0]
     r = tell("demo/stack", q)
     for line in r["lines"]:
@@ -600,6 +637,66 @@ def jobs(script):
         say(l)
         time.sleep(0.5)
     return r["code"]
+
+
+def moves(script):
+    """Answers StackPack.cs and ImageFiles, whose scripts start with "# pdc-move WHAT". Made-up data, but real TAR files."""
+    head = script.split("\n", 1)[0].split()
+    do, name = head[2], head[3] if len(head) > 3 else ""
+    if sys.platform == "win32":
+        import msvcrt
+        msvcrt.setmode(0, os.O_BINARY)
+    if do == "look":
+        r = tell("demo/move", {"do": "look", "name": name})
+        for part in ("amd64", json.dumps(r["a"]), json.dumps(r["b"])):
+            say(part)
+            say("==pdc==")
+        for v in r["volumes"]:
+            say(f"{v}|local|0")
+        return 0
+    if do in ("save", "read-volume"):
+        if sys.platform == "win32":
+            msvcrt.setmode(1, os.O_BINARY)
+        names = shlex.split(script.split("docker save ", 1)[1]) if do == "save" else []
+        with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as t:
+            def put(path, data):
+                i = tarfile.TarInfo(path)
+                i.size = len(data)
+                t.addfile(i, io.BytesIO(data))
+            for i in range(12 if names else 4):
+                put(f"blobs/{i}", os.urandom(4_000_000))
+                time.sleep(0.4)
+            if names:
+                put("manifest.json", json.dumps([{"RepoTags": names}]).encode())
+        return 0
+    if do == "load":
+        with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as t:
+            names = next((json.load(t.extractfile(i))[0]["RepoTags"] for i in t if i.name == "manifest.json"), [])
+        while sys.stdin.buffer.read(1 << 20):
+            pass
+        time.sleep(1)
+        tell("demo/move", {"do": "load", "images": names})
+        for n in names:
+            say("Loaded image: " + n)
+        return 0
+    if do == "write-volume":
+        size = 0
+        while b := sys.stdin.buffer.read(1 << 20):
+            size += len(b)
+        stack_ = re.search(r"compose.project=(\S+)", script)
+        code = tell("demo/move", {"do": "volume", "name": name, "stack": stack_.group(1) if stack_ else "", "size": size})["code"]
+        if code:
+            sys.stderr.write(f"There's already a volume called {name}.\n")
+        return code
+    if do == "pause":
+        q = {"name": name, "hash": "", "env": "", "compose": "", "replaces": ""}
+        tell("demo/stack", {**q, "do": "stop"})
+        say("ready")
+        sys.stdin.buffer.read()
+        tell("demo/stack", {**q, "do": "start"})
+    if do == "undo":
+        tell("demo/move", {"do": "undo", "volumes": re.findall(r"'([^']+)'", script)})
+    return 0
 
 
 def follow(command):
@@ -674,8 +771,14 @@ def ssh(args):
     f = ask("demo")
     if command.startswith("cloud-init"):
         time.sleep(2)
-    elif "f=$(mktemp)" in command:
+    elif packed := re.search(r"f=\$\(mktemp\) && echo (\S+) \| base64 -d", command):
+        return moves(base64.b64decode(packed.group(1)).decode())
+    elif "docker version --format" in command:
+        say("amd64")
+    elif "f=$(mktemp)" in command or "cat > $d/s" in command:
         script = sys.stdin.read()
+        if script.startswith("# pdc-move"):
+            return moves(script)
         if script.startswith("# pdc-stack"):
             return stacks(script)
         if script.startswith("# pdc-job"):

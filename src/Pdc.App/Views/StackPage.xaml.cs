@@ -126,7 +126,8 @@ public sealed partial class StackPage : Page
                 s.Running > 0 ? Ui.Button("Restart", () => ActAsync(Now(), "restart")) : null,
                 s.Running > 0 ? Ui.Button("Stop", () => ActAsync(Now(), "stop")) : null,
                 s.File.Length > 0 ? Ui.Button("Update", () => UpdateImagesAsync(Now()), tip: "Fetches newer versions of its images, then restarts only what changed") : null,
-                DockerShell.More(("Remove…", () => RemoveAsync(Now()))));
+                s.File.Length > 0 ? DockerShell.More(("Export…", () => DockerMoves.ExportStackAsync(XamlRoot, Docker, Now())), null, ("Remove…", () => RemoveAsync(Now())))
+                    : DockerShell.More(("Remove…", () => RemoveAsync(Now()))));
             foreach (var b in row.Children.OfType<Button>()) b.IsEnabled = busy is null;
             return row;
         });

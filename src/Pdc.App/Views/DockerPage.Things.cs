@@ -83,7 +83,8 @@ public sealed partial class DockerPage
             Put(g, 4, Right(
                 i.Reference.Length > 0 ? Ui.Button("Update", () => UpdateImageAsync(i, used[i]), tip: "Fetch the newest version, and move whatever uses it over") : null,
                 i.Reference.Length > 0 ? Ui.Button("Run…", () => ContainerDialog.NewAsync(XamlRoot, Docker, i.Reference), tip: "Start a container from it") : null,
-                DockerShell.More(("Delete…", () => DeleteImageAsync(i, used[i])))));
+                i.Reference.Length > 0 ? DockerShell.More(("Export…", () => DockerMoves.ExportImageAsync(XamlRoot, Docker, i)), null, ("Delete…", () => DeleteImageAsync(i, used[i])))
+                    : DockerShell.More(("Delete…", () => DeleteImageAsync(i, used[i])))));
             rows.Children.Add(g);
         }
         if (t.Images.Count == 0) rows.Children.Add(Ui.Label("No images yet. They're downloaded when you start something."));
@@ -93,6 +94,8 @@ public sealed partial class DockerPage
                 Ui.Button("Clean up…", CleanImagesAsync)));
         page.Children.Add(Card("Images", rows, Buttons(
             t.Images.Any(ImageUpdates.CanCheck) ? Ui.Button("Check for updates", CheckForUpdatesAsync, tip: "PDC also checks by itself, twice a day. Nothing is downloaded until you press Update.") : null,
+            Ui.Button("Registries…", () => DockerMoves.RegistriesAsync(XamlRoot, Docker), tip: "Sign in to Docker Hub, GitHub or elsewhere for private images"),
+            Ui.Button("Import…", () => DockerMoves.ImportImageAsync(XamlRoot, Docker), tip: "Load a TAR file made by docker save"),
             Ui.Button("Download an image…", PullAsync))));
         return page;
     }

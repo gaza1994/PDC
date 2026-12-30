@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is done, and its owner reports it works on a real host. Phase 4 is next. See [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is done, and its owner reports it works on a real host. Phases 4 and 5 are built and work against the demo server, but haven't run on a real host yet. See [Where phases 4 and 5 stand](#where-phases-4-and-5-stand), [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 
@@ -15,7 +15,7 @@ Goal: one click gives you a Docker host on your PVE server, and PDC manages ever
 | How it connects | SSH with a key PDC makes for this VM. API calls go through `docker system dial-stdio`. | No Docker port is opened on the network |
 | Where the key lives | Windows Credential Manager | Access to Docker is as good as root on that VM |
 | Stacks | Plain files at `/opt/stacks/<name>/compose.yaml`, with an optional `.env` | They work without PDC, and it's the layout Dockge uses |
-| One VM or many | One VM to start with; the code allows for several | Enough for a home lab |
+| One VM or many | One to start with. More can be added, including ones PDC didn't make; one is shown at a time | Enough for a home lab |
 | Resource bumps | PDC advises, you click | PDC only runs while it's open, and a runaway container shouldn't be able to eat the host |
 
 ## One-click setup
@@ -213,7 +213,6 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - That following a log leaves nothing running on the VM when PDC is killed.
 
 **Left for later**
-- Saying by itself when an image has an update (phase 4). **Update** fetches whatever is newer when pressed.
 
 ## Where phase 3 stands
 
@@ -230,7 +229,7 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 **Tried on a real host**
 - Reported working on 2026-12-30, after being asked to try a new container, a change, a change that fails, cleaning up images and updating one.
 
-**Next:** phase 4.
+**Next:** phases 4 and 5, which are built.
 
 ## Phase 5: moving stacks, and private images
 
@@ -257,7 +256,20 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - Tokens stay in Windows Credential Manager. The machine gets them only for the length of a download, so none are left on the VM.
 - Used everywhere PDC downloads: images, new containers, stacks and updates. Commands typed in the machine's shell don't have them.
 
-**To prove first:** sending several GB over the SSH connection, with progress and cancel, and no half-finished files left on either side.
+## Where phases 4 and 5 stand
+
+**Built**
+- Phase 4: Docker in Ctrl+K, on Home and as update marks, and adding Docker machines that already exist (as root or another user, by a pasted command or through the guest agent).
+- Phase 5: everything above. Files stream straight between this PC and the machine, so neither needs room for a second copy.
+
+**Checked**
+- Unit tests, and every screen against the demo server.
+- 1 GB sent both ways through the real scripts and pipes with a stand-in for ssh and Docker: contents identical, a cancelled copy stops within a second and leaves nothing, and a paused stack starts again.
+
+**Only a real host can show**
+- Any of phases 4 and 5 with real Docker, and real registries: update checks, and signing in to Docker Hub and GitHub.
+- Several GB over a real SSH connection.
+- Moving a database's volume and starting it on another machine.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.

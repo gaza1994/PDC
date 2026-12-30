@@ -90,7 +90,7 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
     public static string Hash(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
     /// <summary>docker compose for this stack, using its file when there is one.</summary>
-    private static string Compose(DockerStack s, string? file = null) =>
+    internal static string Compose(DockerStack s, string? file = null) =>
         $"docker compose --progress plain -p {Q(s.Name)}" + (s.File.Length == 0 ? "" : $" --project-directory {Q(s.Folder)} -f {Q($"{s.Folder}/{file ?? s.File}")}");
 
     /// <summary>
@@ -120,7 +120,7 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
             """;
     }
 
-    public async Task DeployAsync(DockerStack s, string compose, string env, string? hash, Action<string>? onLine = null, string? replaces = null, CancellationToken ct = default)
+    public async Task DeployAsync(DockerStack s, string compose, string env, string? hash, Action<string>? onLine = null, string? replaces = null, bool andStart = true, CancellationToken ct = default)
     {
         var check = hash is null
             ? $"for f in {string.Join(' ', FileNames)}; do [ ! -e $f ] || {{ echo \"There's already a stack called {s.Name}.\"; exit 1; }}; done"
@@ -129,7 +129,7 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         var up = $"{Compose(s)} up -d --remove-orphans";
         var old = Q(replaces ?? "");
         var aside = Q(replaces + "-before-stack");
-        var start = replaces is null ? up : $$"""
+        var start = !andStart ? "true" : replaces is null ? up : $$"""
             docker rename {{old}} {{aside}} && docker stop {{aside}} > /dev/null
             if {{up}}; then docker rm {{aside}} > /dev/null 2>&1 || true; else
               {{Compose(s)}} down > /dev/null 2>&1

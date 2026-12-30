@@ -169,8 +169,8 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
             s.FiguresChanged += () => _ui.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => { if (Session == s) { Remember(s); Figures?.Invoke(); } }));
             Session = s;
             ConnectError = null;
-            Stacks = new DockerStacks(s.Ssh.RunAsync);
-            Jobs = new DockerJobs(s.Ssh.RunAsync);
+            Stacks = new DockerStacks(Registries.SignedIn(s.Ssh.RunAsync, Logins));
+            Jobs = new DockerJobs(Registries.SignedIn(s.Ssh.RunAsync, Logins));
             if (_looking > 0) s.StartWatching();
             await RefreshStackFilesAsync();
             await RefreshContainersAsync();
