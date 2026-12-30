@@ -58,7 +58,8 @@ public sealed partial class MainWindow : Window
         var key = string.Join(";", rects.Select(r => $"{r.X},{r.Y},{r.Width},{r.Height}"));
         if (key == _passthroughKey) return;
         _passthroughKey = key;
-        InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, rects.ToArray());
+        if (AppWindow is not { } window) return; // closing: layout still runs once more
+        InputNonClientPointerSource.GetForWindowId(window.Id).SetRegionRects(NonClientRegionKind.Passthrough, rects.ToArray());
     }
 
     public MainWindow()

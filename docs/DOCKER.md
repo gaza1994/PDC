@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-29, paused):** phase 0 passed on a real host. Phase 1 is written but only partly checked, and hasn't run on a real host. See [Where phase 1 stands](#where-phase-1-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is built and works against the demo server. It still needs its real run. See [Where phase 1 stands](#where-phase-1-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, stack, `docker run` and images screens. Names and numbers in them are made up.
 
@@ -141,22 +141,23 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 
 ## Where phase 1 stands
 
-**Written**
+**Built**
 - Core (`src/Pdc.Core/Docker`): setup in 7 resumable steps, SSH, Docker client, storage ranking, backup choice, resource advice, and a connection that finds the VM again if its address changes.
 - App: `Services/DockerService.cs` and `Views/DockerPage*` (set-up form, progress, overview with the resources card, containers), plus the sidebar and Ctrl+K entries.
 - Demo: `tools/demo-server/demo_docker.py` pretends to be the VM, Docker and ssh. `DEMO_FAIL=install` makes set-up fail once at that step.
 
-**Checked**
-- 128 unit tests passed. They ran before the app side was written; small changes to `DockerSession`, `DockerSsh` and `DockerSetup` came after.
-- The shell scripts passed a syntax check, except the outer install script.
-- On screen, against the demo: the set-up form, and progress through steps 1 to 4. The planned failure at step 5 stopped set-up, kept its progress and logged the reason. No private key was in the settings file.
+**Checked on screen, against the demo**
+- Set-up from start to finish, a failure at the install step, carrying on after PDC was killed, and stopping partway and deleting the VM.
+- Overview, the memory bump, making memory smaller with its restart and reconnect, and making the disk bigger.
+- Containers: list, live figures, start, logs, shell and delete.
 
-**Not checked yet**
-- The stopped screen, "Try again", "Delete the VM", and carrying on after PDC is closed.
-- The overview, resources card, bump button, containers list, logs, shell and delete.
-- The rule that switches new cores on, making memory or cores smaller (needs a restart), and growing the disk, all on a real VM.
+**Only a real host can show**
+- The rule that switches new cores on.
+- What PVE says when memory or cores are taken away, and that the restart applies it.
+- Growing the disk inside Debian, and formatting the second disk.
+- The usage log that the advice relies on. It needs a few minutes before peaks appear, and a week before PDC suggests less.
 
-**Next:** run the tests again, start the demo server with `DEMO_FAIL=install`, and go through the unchecked screens in that order. Then the owner runs set-up on the real host.
+**Next:** the owner runs set-up on the real host.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.

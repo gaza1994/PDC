@@ -104,8 +104,8 @@ public sealed partial class DockerPage : Page
                 case View.Offline:
                     Message($"Can't reach {Docker.Machine!.Name}", Docker.ConnectError ?? "It may still be starting.",
                         Ui.Button("Try again", () => Docker.ConnectAsync(), primary: true), OpenVm());
-                    // Just started: give it a moment, then try by itself.
-                    if (from is View.Stopped or View.None) _ = RetryAsync();
+                    // Just started, or the connection dropped: give it a moment, then try by itself.
+                    if (from != View.Connecting) _ = RetryAsync();
                     break;
             }
         }

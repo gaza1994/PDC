@@ -284,6 +284,9 @@ public class DockerSetupTests
         Assert.Equal([new DockerPort(80, 8080, "tcp")], list[1].Ports);
         Assert.Equal("port is already allocated", (await Assert.ThrowsAsync<InvalidOperationException>(() => c.ActAsync("x", "start", Ct))).Message);
         await c.ActAsync("y", "start", Ct);
+        h.On("DELETE", "/containers/z", "", HttpStatusCode.NoContent);
+        await c.RemoveAsync("z", Ct);
+        Assert.Equal("?force=1", h.Requests[^1].Request.RequestUri!.Query); // not v=1: volumes are kept
     }
 
     [Fact]

@@ -136,6 +136,8 @@ public sealed partial class DockerPage
 
         var second = new CheckBox { Content = "Add a second disk for bulky data" };
         var dataStorage = Combo("Goes on", storages.Select(s => (s.Info.Storage, $"{s.Info.Storage} ({s.Describe}, {Fmt.Bytes(s.Info.Avail)} free)")));
+        // Bulky things suit another drive than the machine's own: the one with the most room.
+        if (storages.Count > 1) dataStorage.SelectedIndex = storages.Select((s, i) => (s, i)).Skip(1).MaxBy(x => x.s.Info.Avail).i;
         var dataSize = Number("Size (GB)", 200, 10, 64000, 50);
         var dataBackup = new CheckBox { Content = "Include it in backups" };
         var dataRow = new Grid { ColumnSpacing = 12 };
@@ -259,7 +261,7 @@ public sealed partial class DockerPage
     private static NumberBox Number(string header, double value, double min, double max, double step = 1) => new()
     {
         Header = header, Value = value, Minimum = min, Maximum = max, SmallChange = step,
-        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, CornerRadius = new CornerRadius(6),
+        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, CornerRadius = new CornerRadius(6),
     };
 
     private static ComboBox Combo(string? header, IEnumerable<(string Value, string Label)> items)
@@ -310,7 +312,7 @@ public sealed partial class DockerPage
         {
             _linesShown = Docker.Lines.Count;
             _details.Text = _linesShown == 0 ? "Nothing to show yet." : string.Join("\n", Docker.Lines.TakeLast(150));
-            DispatcherQueue.TryEnqueue(() => _detailsScroll.ChangeView(null, _detailsScroll.ScrollableHeight, null, true));
+            DispatcherQueue.TryEnqueue(() => { _detailsScroll.UpdateLayout(); _detailsScroll.ChangeView(null, _detailsScroll.ScrollableHeight, null, true); });
         }
 
         var failed = Docker.SetupFailure;
@@ -382,7 +384,7 @@ public sealed partial class DockerPage
         var dlg = Dialogs.Create(XamlRoot, "Stop setting up Docker?",
             new TextBlock { Text = "You can stop here and carry on later, or delete what's been made so far and start over.", TextWrapping = TextWrapping.Wrap },
             "Stop for now", "Keep going");
-        dlg.SecondaryButtonText = "Stop and delete the VM";
+        dlg.SecondaryButtonText = "Delete the VM";
         dlg.DefaultButton = ContentDialogButton.Close;
         var r = await dlg.ShowAsync();
         if (r == ContentDialogResult.Primary) Docker.StopSetup();

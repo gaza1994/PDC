@@ -304,6 +304,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             Session?.Dispose();
             Session = null;
             for (var i = 0; i < 20 && Session is null; i++) { await Task.Delay(3000); await ConnectAsync(); }
+            if (Session is null) throw new InvalidOperationException($"The new size is saved and the VM restarted, but PDC can't reach it yet: {ConnectError}");
         }
         else if (memoryGb != had.MemoryGb || cores != had.Cores)
         {
