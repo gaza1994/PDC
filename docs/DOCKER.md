@@ -2,9 +2,9 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is built and works against the demo server. It still needs its real run. See [Where phase 1 stands](#where-phase-1-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is built, and set-up has worked on a real host. Changing the VM's size there is still to be tried. See [Where phase 1 stands](#where-phase-1-stands).
 
-**Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, stack, `docker run` and images screens. Names and numbers in them are made up.
+**Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 
 ## Decisions
 
@@ -82,10 +82,37 @@ A **Docker** entry in the sidebar, between Hosts and Storage & images.
 | Volumes | Size, what uses them, create, delete, clean up unused |
 | Networks | Create, delete, what's connected |
 
-- **Shells and live logs** open in Windows Terminal, like every other PDC console. A log preview shows in the app.
+- **Shells** open in Windows Terminal, like every other PDC console. Logs show live on the container and stack pages, and can be opened in the terminal too.
 - **Published ports** are links that open in the browser.
 - **Volumes are never deleted by default.** Removing a stack keeps its data unless you tick the box and confirm.
 - **Secrets:** values that look like passwords are masked in the app, but they're stored as plain text in the stack's files, as with any Compose setup. PDC says so.
+
+### A page for each container and stack
+
+Click a name anywhere to open its page. It works like a guest's page: the others are listed under **Docker** in the sidebar, so you can hop between them.
+
+**Container page**
+
+| Part | Contents |
+|---|---|
+| Top | State, how long it's been up, image. Start or Stop, Restart, Shell, Delete, and a button that opens its port in the browser. |
+| Summary | Live CPU and memory, the last few log lines, ports, networks, restart rule, health check, and the stack it belongs to. If it stopped with an error: the exit code, and a way to its logs. |
+| Logs | Live, with a search box. Can be paused, or opened in the terminal. |
+| Storage | Its volumes and folders, where each one is on the Docker VM, its size, and whether it's read-only |
+| Settings | Environment variables. Values that look like passwords stay hidden until you press **Show**. |
+
+**Stack page**
+
+| Part | Contents |
+|---|---|
+| Top | How many of its containers are running. Start or Stop, and Restart, for the whole stack. |
+| Summary | Its containers with state, port, CPU and memory, the totals, the storage it keeps, image updates, and removing the stack |
+| Compose | The stack editor below, with **Save and deploy** |
+| Logs | All its containers together, coloured by name. Can be narrowed to one container, and searched. |
+
+**Changing a container** means recreating it, so where you change it depends on where it came from:
+- **In a stack:** its page sends you to the stack's Compose tab, so the file always matches what's running.
+- **On its own:** PDC offers to recreate it with the changes, or to turn it into a stack. It says that anything not kept in a volume or folder is lost.
 
 ### The stack editor
 
@@ -133,7 +160,7 @@ These decide details of the design, so they're tested on a throwaway VM before a
 |---|---|
 | 0. Prove it | Tests 1 to 3 above, with results written here |
 | 1. One-click setup | Setup, basic container list with start, stop, logs and shell, and the resources card with bumps |
-| 2. Stacks | YAML editor, deploy and update, then the visual builder, then Paste docker run |
+| 2. Pages and stacks | Container page, then the stack page with its YAML editor, deploy and update, then the visual builder, then Paste docker run |
 | 3. The rest of Docker | Single containers, images, volumes, networks, clean-up |
 | 4. Fits in everywhere | Ctrl+K, Home's "Needs attention", image update badges, adding an existing Docker machine |
 
@@ -151,13 +178,16 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - Overview, the memory bump, making memory smaller with its restart and reconnect, and making the disk bigger.
 - Containers: list, live figures, start, logs, shell and delete.
 
+**Checked on a real host**
+- Set-up from start to finish, and live figures once a script mistake was fixed. VMs set up before that fix are repaired when PDC next connects.
+
 **Only a real host can show**
 - The rule that switches new cores on.
 - What PVE says when memory or cores are taken away, and that the restart applies it.
 - Growing the disk inside Debian, and formatting the second disk.
 - The usage log that the advice relies on. It needs a few minutes before peaks appear, and a week before PDC suggests less.
 
-**Next:** the owner runs set-up on the real host.
+**Next:** the owner tries **Change size…** on the real host.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.
