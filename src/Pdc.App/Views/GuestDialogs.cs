@@ -18,7 +18,7 @@ public static partial class GuestDialogs
     private static NumberBox Num(string header, double value, double min, double max) => new()
     {
         Header = header, Value = value, Minimum = min, Maximum = max,
-        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
     };
 
     private static Grid Row(params FrameworkElement[] items)

@@ -75,7 +75,7 @@ public static class Form
                     {
                         Header = f.Label, PlaceholderText = f.Placeholder ?? "",
                         Value = double.TryParse(initial, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : double.NaN,
-                        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+                        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
                     };
                     break;
                 case FieldKind.Bool:

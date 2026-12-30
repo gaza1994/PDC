@@ -250,7 +250,7 @@ public sealed partial class InventoryPage
         NumberBox Num(string header, int? value, string placeholder) => new()
         {
             Header = header, Value = value ?? double.NaN, PlaceholderText = placeholder, Minimum = 0,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 110,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, MinWidth = 110,
         };
 
         // Startup
