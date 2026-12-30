@@ -7,6 +7,7 @@ using Pdc.App.Views.Kit;
 using Pdc.Core.Api;
 using Pdc.Core.Docker;
 using Pdc.Core.Models;
+using static Pdc.App.Views.DockerUi;
 
 namespace Pdc.App.Views;
 

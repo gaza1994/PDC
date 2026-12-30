@@ -298,4 +298,21 @@ public class ComposeFileTests
             """), new EnvFile(""));
         Assert.Equal(["a needs an image", "Port 80 is used twice", "Port 90 is already used by nas", "MISSING isn't set in .env"], s.Problems(new Dictionary<int, string> { [90] = "nas" }));
     }
+
+    /// <summary>The editor reads the file while it's being typed, so every half-finished state must give a file or a ComposeException.</summary>
+    [Fact]
+    public void Half_typed_files_never_throw_anything_unexpected()
+    {
+        const string full = "# x\nservices:\n  web: &w\n    image: \"nginx:1\"\n    ports: [\"80:80\", 8098:3000]\n    environment: {A: 'b', C: \"d\"}\n    volumes:\n      - data:/x\n      - type: bind\n        source: /a\n    command: >\n      run it\n  two:\n    <<: *w\n    depends_on: [web]\nvolumes:\n  data:\n";
+        var texts = Enumerable.Range(0, full.Length + 1).Select(n => full[..n])
+            .Concat(Enumerable.Range(0, full.Length).Select(n => full.Remove(n, 1)))
+            .Concat(Enumerable.Range(0, full.Length).SelectMany(n => new[] { "[", "{", "\"", ":", "\t", "*", "&", "!", "- ", "\n", "|", "%", "---\n" }.Select(x => full.Insert(n, x))))
+            .Append("services:\n  wiki:\n    image: ghcr.io/requarks/wiki:2\n    ports: [8098:3000\n    restart: always\n");
+        foreach (var t in texts)
+        {
+            try { var f = ComposeFile.Parse(t); _ = f.Services; _ = new StackFiles(f, new EnvFile("")).Problems(new Dictionary<int, string>()); }
+            catch (ComposeException) { }
+            catch (Exception ex) { Assert.Fail($"{ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}\n---\n{t}"); }
+        }
+    }
 }

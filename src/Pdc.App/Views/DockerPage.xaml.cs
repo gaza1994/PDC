@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Navigation;
 using Pdc.App.Services;
 using Pdc.App.Views.Kit;
 using Pdc.Core.Docker;
+using static Pdc.App.Views.DockerUi;
 
 namespace Pdc.App.Views;
 
@@ -19,7 +20,6 @@ public sealed partial class DockerPage : Page
 
     private readonly AppState _state = AppState.Current;
     private DockerService Docker => _state.Docker;
-    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _slow = new() { Interval = TimeSpan.FromMinutes(5) };
     private View _view;
     private PageBanner _banner = new();
@@ -27,7 +27,6 @@ public sealed partial class DockerPage : Page
     public DockerPage()
     {
         InitializeComponent();
-        _poll.Tick += async (_, _) => await Docker.RefreshContainersAsync();
         _slow.Tick += async (_, _) => await Docker.RefreshRoomAsync();
     }
 
@@ -37,7 +36,7 @@ public sealed partial class DockerPage : Page
         Docker.Figures += UpdateFigures;
         _state.InventoryChanged += OnInventory;
         _view = View.None;
-        _poll.Start();
+        Docker.Look();
         _slow.Start();
         Update();
     }
@@ -47,9 +46,8 @@ public sealed partial class DockerPage : Page
         Docker.Changed -= Update;
         Docker.Figures -= UpdateFigures;
         _state.InventoryChanged -= OnInventory;
-        _poll.Stop();
         _slow.Stop();
-        Docker.Session?.StopWatching();
+        Docker.LookAway();
     }
 
     private void OnInventory(object? sender, EventArgs e) => Update();
@@ -81,7 +79,6 @@ public sealed partial class DockerPage : Page
                 case View.Progress: BuildProgress(); break;
                 case View.Machine:
                     BuildMachine();
-                    Docker.Session!.StartWatching();
                     _ = Docker.RefreshRoomAsync();
                     break;
                 case View.Connecting:
@@ -134,63 +131,4 @@ public sealed partial class DockerPage : Page
     }
 
     private Button OpenVm() => Ui.Button($"Open VM {Docker.Machine!.VmId}", () => { App.MainWindow?.OpenGuest(Docker.Machine!.VmId); return Task.CompletedTask; });
-
-    // ---------------------------------------------------------------- building blocks
-
-    private static FontFamily Mono => (FontFamily)Application.Current.Resources["PdcMonoFont"];
-
-    /// <summary>A card with a titled header, as on the guest and home pages.</summary>
-    private static Border Card(string title, UIElement body, UIElement? right = null)
-    {
-        var head = new Grid { Padding = new Thickness(16, 11, 16, 11), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(0, 0, 0, 1) };
-        head.Children.Add(Ui.Strong(title));
-        if (right is FrameworkElement r) { r.HorizontalAlignment = HorizontalAlignment.Right; r.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(r); }
-        var s = new StackPanel();
-        s.Children.Add(head);
-        s.Children.Add(new Border { Padding = new Thickness(16, 14, 16, 16), Child = body });
-        return new Border { Style = Ui.Style("PdcCard"), Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top, Child = s };
-    }
-
-    private static Grid Columns(double left, double right, UIElement a, UIElement b)
-    {
-        var g = new Grid { ColumnSpacing = 16 };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(left, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(right, GridUnitType.Star) });
-        g.Children.Add(a);
-        Grid.SetColumn((FrameworkElement)b, 1);
-        g.Children.Add(b);
-        return g;
-    }
-
-    private static StackPanel Stacked(double spacing, params UIElement[] items)
-    {
-        var s = new StackPanel { Spacing = spacing };
-        foreach (var i in items) s.Children.Add(i);
-        return s;
-    }
-
-    private static TextBlock Text(string text, string brush = "PdcTextBrush", double size = 13, bool mono = false)
-    {
-        var t = new TextBlock { Text = text, FontSize = size, Foreground = Ui.Brush(brush), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        if (mono) t.FontFamily = Mono;
-        return t;
-    }
-
-    /// <summary>A thin bar, filled to a percentage, optionally with a mark for the week's peak.</summary>
-    private static Grid Bar(double percent, string brush, double? mark = null, double height = 7)
-    {
-        var g = new Grid { Height = height + 6 };
-        g.Children.Add(new Border { Height = height, CornerRadius = new CornerRadius(height / 2), Background = Ui.Brush("PdcTrackBrush") });
-        Grid Split(double p)
-        {
-            var s = new Grid();
-            s.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(p, 0.01, 100), GridUnitType.Star) });
-            s.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 100 - p), GridUnitType.Star) });
-            g.Children.Add(s);
-            return s;
-        }
-        if (percent > 0) Split(percent).Children.Add(new Border { Height = height, MinWidth = height, CornerRadius = new CornerRadius(height / 2), Background = Ui.Brush(brush) });
-        if (mark is { } k) Split(k).Children.Add(new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Right, Background = Ui.Brush("PdcTextBrush") });
-        return g;
-    }
 }

@@ -6,6 +6,7 @@ using Pdc.App.Views.Kit;
 using Pdc.Core.Docker;
 using Pdc.Core.Launchers;
 using Pdc.Core.Models;
+using static Pdc.App.Views.DockerUi;
 
 namespace Pdc.App.Views;
 
@@ -15,9 +16,8 @@ public sealed partial class DockerPage
     private string _tab = "overview";
     private string _filter = "all", _search = "";
     private ContentControl _tabHost = new();
-    private Button _overviewTab = new(), _containersTab = new();
+    private Button _overviewTab = new(), _stacksTab = new(), _containersTab = new();
     private string _shown = "";
-    private readonly Dictionary<string, string> _busy = []; // container id → "stopping…"
     private readonly Dictionary<string, (TextBlock Cpu, TextBlock Memory)> _cells = [];
     private readonly StackPanel _resources = new() { Spacing = 14 };
     private StackPanel _top = new();
@@ -32,15 +32,18 @@ public sealed partial class DockerPage
             Orientation = Orientation.Horizontal, Spacing = 8,
             Children =
             {
+                Ui.Button("New stack", () => { App.MainWindow?.Navigate("stack"); return Task.CompletedTask; }, primary: true, tip: "Containers that belong together, from a compose file, a form or a docker run command"),
                 Ui.Button("Machine shell", () => { Docker.OpenTerminal(Docker.Machine!.Name); return Task.CompletedTask; }, tip: "A terminal on the Docker VM, signed in and ready for docker commands"),
                 OpenVm(),
             },
         };
         _overviewTab = new Button { Content = "Overview", Style = Ui.Style("PdcTab") };
+        _stacksTab = new Button { Content = "Stacks", Style = Ui.Style("PdcTab") };
+        _stacksTab.Click += (_, _) => { _tab = "stacks"; _shown = ""; UpdateMachine(); };
         _containersTab = new Button { Content = "Containers", Style = Ui.Style("PdcTab") };
         _overviewTab.Click += (_, _) => { _tab = "overview"; _shown = ""; UpdateMachine(); };
         _containersTab.Click += (_, _) => { _tab = "containers"; _shown = ""; UpdateMachine(); };
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Children = { _overviewTab, _containersTab } };
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Children = { _overviewTab, _stacksTab, _containersTab } };
         Body.Children.Add(new Border { Child = bar, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = Ui.Brush("PdcBorderBrush") });
         _tabHost.Content = null;
         _tabHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -55,14 +58,18 @@ public sealed partial class DockerPage
         _banner.Subtitle = $"{m.Name} (VM {m.VmId}) on {m.Node} · {m.Address} · " + (all.Count == 0 ? "no containers yet" : $"{all.Count(c => c.IsRunning)} of {all.Count} container{(all.Count == 1 ? "" : "s")} running");
         _containersTab.Content = all.Count == 0 ? "Containers" : $"Containers {all.Count}";
         Ui.Highlight(_overviewTab, _tab == "overview");
+        var stacks = Docker.AllStacks;
+        _stacksTab.Content = stacks.Count == 0 ? "Stacks" : $"Stacks {stacks.Count}";
+        Ui.Highlight(_stacksTab, _tab == "stacks");
         Ui.Highlight(_containersTab, _tab == "containers");
 
         // Redraw only when something other than the figures changed.
-        var sig = $"{_tab}|{_filter}|{_search}|{Docker.Room}|{Docker.Week.Count}|{string.Join(";", all.Select(DockerService.Signature))}|{string.Join(",", _busy)}";
+        var sig = $"{_tab}|{_filter}|{_search}|{Docker.Room}|{Docker.Week.Count}|{string.Join(";", all.Select(DockerService.Signature))}|{string.Join(",", Docker.Busy)}|{string.Join(",", stacks.Select(s => s.Name + s.File))}";
         if (sig == _shown) return;
         _shown = sig;
         _cells.Clear();
         if (_tab == "overview") ShowOverview();
+        else if (_tab == "stacks") ShowStacks(stacks);
         else ShowContainers();
         UpdateFigures();
     }
@@ -88,8 +95,8 @@ public sealed partial class DockerPage
         if (all.Count == 0)
         {
             _below.Content = Card("Containers", Stacked(10,
-                Ui.Label("Nothing is running here yet. Start something from the machine's shell with docker run or docker compose, and it appears here by itself."),
-                new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Button("Open the machine's shell", () => { Docker.OpenTerminal(Docker.Machine!.Name); return Task.CompletedTask; }, primary: true) } }));
+                Ui.Label("Nothing is running here yet. Make a stack to start something. You can paste a docker run command from any guide."),
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Button("New stack", () => { App.MainWindow?.Navigate("stack"); return Task.CompletedTask; }, primary: true) } }));
             return;
         }
 
@@ -98,7 +105,7 @@ public sealed partial class DockerPage
         {
             var up = s.Count(c => c.IsRunning);
             var g = Row([2, 1.6, 1.2], last: false);
-            Put(g, 0, Ui.Strong(s.Key.Length > 0 ? s.Key : "On their own", 13));
+            Put(g, 0, s.Key.Length > 0 ? Go(s.Key, () => App.MainWindow?.Navigate("stack", s.Key)) : Text("On their own"));
             Put(g, 1, State(up == s.Count() ? "running" : up == 0 ? "stopped" : $"{s.Count() - up} stopped", up == s.Count() ? "PdcRunningBrush" : s.Any(c => c.Failed) ? "PdcDangerBrush" : "PdcLxcBrush"));
             Put(g, 2, Text($"{up} of {s.Count()}", size: 13));
             left.Children.Add(g);
@@ -106,7 +113,7 @@ public sealed partial class DockerPage
 
         var needs = new StackPanel { Spacing = 10 };
         foreach (var c in all.Where(c => c.Failed))
-            needs.Children.Add(Attention("PdcDangerBrush", c.State == "restarting" ? $"{c.Name} keeps restarting" : $"{c.Name} stopped with an error", "See logs", () => LogsAsync(c)));
+            needs.Children.Add(Attention("PdcDangerBrush", c.State == "restarting" ? $"{c.Name} keeps restarting" : $"{c.Name} stopped with an error", "See logs", () => { App.MainWindow?.Navigate("container", c.Name, "logs"); return Task.CompletedTask; }));
         if (Docker.Machine!.BackupNote is { Length: > 0 } note)
             needs.Children.Add(note == "Not backed up"
                 ? Attention("PdcLxcBrush", "This machine isn't backed up", "Backups", () => { App.MainWindow?.Navigate("backups"); return Task.CompletedTask; })
@@ -119,21 +126,6 @@ public sealed partial class DockerPage
     }
 
     private FrameworkElement? _overview;
-
-    private static Grid Attention(string brush, string text, string link, Func<Task> act)
-    {
-        var g = new Grid { ColumnSpacing = 10 };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Ui.Brush(brush), VerticalAlignment = VerticalAlignment.Center });
-        var t = new TextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        Put(g, 1, t);
-        var l = new HyperlinkButton { Content = link, Padding = new Thickness(0), FontSize = 13 };
-        l.Click += async (_, _) => await act();
-        Put(g, 2, l);
-        return g;
-    }
 
     /// <summary>The parts that move every few seconds: gauges, per-container figures and the memory list.</summary>
     private void UpdateFigures()
@@ -182,7 +174,7 @@ public sealed partial class DockerPage
         foreach (var (name, memory) in top)
         {
             var g = Columns3(1.1, 2, 80);
-            Put(g, 0, Text(name));
+            Put(g, 0, Go(name, () => App.MainWindow?.Navigate("container", name)));
             Put(g, 1, Bar(Fmt.Percent(memory, top[0].Memory), "PdcAccentBrush", height: 5));
             var t = Text(Fmt.Bytes(memory), size: 12, mono: true);
             t.HorizontalAlignment = HorizontalAlignment.Right;
@@ -312,48 +304,32 @@ public sealed partial class DockerPage
         rows.Children.Add(head);
         foreach (var c in shown) rows.Children.Add(ContainerRow(c, c == shown[^1]));
         if (shown.Count == 0)
-            rows.Children.Add(new Border { Padding = new Thickness(0, 12, 0, 0), Child = Ui.Label(Docker.Containers.Count == 0 ? "No containers yet. Start one from the machine's shell and it appears here." : "No containers match.") });
+            rows.Children.Add(new Border { Padding = new Thickness(0, 12, 0, 0), Child = Ui.Label(Docker.Containers.Count == 0 ? "No containers yet. Make a stack to start one." : "No containers match.") });
         _list.Content = Card("Containers", rows, Ui.Label("Click a port to open it in your browser", 12));
     }
 
     private Grid ContainerRow(DockerContainer c, bool last)
     {
-        var busy = _busy.GetValueOrDefault(c.Id);
+        var busy = Docker.Busy.GetValueOrDefault(c.Id);
         var g = Row([.. Widths, -1], last);
-        var name = Ui.Strong(c.Name, 13);
-        name.TextWrapping = TextWrapping.NoWrap;
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
-        name.VerticalAlignment = VerticalAlignment.Center;
-        ToolTipService.SetToolTip(name, c.Name);
-        Put(g, 0, name);
-        Put(g, 1, Text(c.Stack.Length > 0 ? c.Stack : "–", c.Stack.Length > 0 ? "PdcTextBrush" : "PdcTextSecondaryBrush"));
-        var state = State(busy ?? (c.State == "exited" ? "stopped" : c.State), busy is not null ? "PdcBusyBrush" : c.IsRunning ? "PdcRunningBrush" : c.Failed ? "PdcDangerBrush" : "PdcStoppedBrush");
+        Put(g, 0, Go(c.Name, () => App.MainWindow?.Navigate("container", c.Name)));
+        Put(g, 1, c.Stack.Length > 0 ? Go(c.Stack, () => App.MainWindow?.Navigate("stack", c.Stack)) : Text("–", "PdcTextSecondaryBrush"));
+        var (said, brush) = StateOf(c, busy);
+        var state = State(said, brush);
         ToolTipService.SetToolTip(state, c.Status);
         Put(g, 2, state);
         var image = Text(c.Image, size: 12, mono: true);
         ToolTipService.SetToolTip(image, c.Image);
         Put(g, 3, image);
-        var ports = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        foreach (var p in c.Ports.Take(3))
-        {
-            if (!p.IsTcp) { ports.Children.Add(Text($"{p.Public}/{p.Protocol}", size: 12, mono: true)); continue; }
-            var l = new HyperlinkButton { Content = p.Public.ToString(), Padding = new Thickness(0), FontSize = 12, FontFamily = Mono };
-            var url = $"{(p.Private is 443 or 8443 || p.Public is 443 or 8443 ? "https" : "http")}://{Docker.Machine!.Address}:{p.Public}";
-            ToolTipService.SetToolTip(l, url);
-            l.Click += (_, _) => { try { ConsoleLauncher.Start(ConsoleLauncher.Browser(url)); } catch (Exception ex) { _state.Error("Could not open the browser", ex.Message); } };
-            ports.Children.Add(l);
-        }
-        if (c.Ports.Count == 0) ports.Children.Add(Text("–", "PdcTextSecondaryBrush"));
-        if (c.Ports.Count > 3) ports.Children.Add(Text($"+{c.Ports.Count - 3} more", "PdcTextSecondaryBrush", 11));
-        Put(g, 4, ports);
+        Put(g, 4, Ports(Docker, c, 3));
         var (cpu, memory) = (Text("–", size: 12, mono: true), Text("–", size: 12, mono: true));
         Put(g, 5, cpu);
         Put(g, 6, memory);
         if (c.IsRunning) _cells[c.Id] = (cpu, memory);
 
         var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
-        if (!c.IsRunning) acts.Children.Add(Ui.Button("Start", () => ActAsync(c, "start", "starting…")));
-        acts.Children.Add(Ui.Button("Logs", () => LogsAsync(c)));
+        if (!c.IsRunning) acts.Children.Add(Ui.Button("Start", () => Docker.ActAsync(c, "start")));
+        acts.Children.Add(Ui.Button("Logs", () => { App.MainWindow?.Navigate("container", c.Name, "logs"); return Task.CompletedTask; }));
         if (c.IsRunning) acts.Children.Add(Ui.Button("Shell", () => { Docker.OpenTerminal(c.Name, "pdc-shell", c.Id[..12]); return Task.CompletedTask; }, tip: "A shell inside the container, in your terminal"));
         var menu = new MenuFlyout();
         void Item(string text, Func<Task> act)
@@ -364,87 +340,42 @@ public sealed partial class DockerPage
         }
         if (c.IsRunning)
         {
-            Item("Restart", () => ActAsync(c, "restart", "restarting…"));
-            Item("Stop", () => ActAsync(c, "stop", "stopping…"));
+            Item("Restart", () => Docker.ActAsync(c, "restart"));
+            Item("Stop", () => Docker.ActAsync(c, "stop"));
         }
-        Item("Follow logs in a terminal", () => { Follow(c); return Task.CompletedTask; });
+        Item("Follow logs in a terminal", () => { Docker.OpenTerminal($"{c.Name} logs", "pdc-logs", c.Id[..12]); return Task.CompletedTask; });
         menu.Items.Add(new MenuFlyoutSeparator());
-        Item("Delete…", () => DeleteAsync(c));
+        Item("Delete…", () => DeleteAsync(XamlRoot, Docker, c));
         acts.Children.Add(new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 13 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 6, 8, 6), Flyout = menu });
         foreach (var b in acts.Children.OfType<Button>()) b.IsEnabled = busy is null;
         Put(g, 7, acts);
         return g;
     }
 
-    private async Task ActAsync(DockerContainer c, string action, string doing)
+    // ---------------------------------------------------------------- stacks
+
+    private void ShowStacks(IReadOnlyList<DockerStack> stacks)
     {
-        if (Docker.Session is not { } s) return;
-        _busy[c.Id] = doing;
-        UpdateMachine();
-        try
+        var rows = new StackPanel();
+        double[] widths = [1.5, 1.2, 0.9, 2.6, 1.2];
+        var head = Row(widths, last: false);
+        foreach (var (t, i) in new[] { "NAME", "STATE", "RUNNING", "CONTAINERS", "PORTS" }.Select((t, i) => (t, i)))
+            Put(head, i, new TextBlock { Text = t, Style = Ui.Style("PdcCaps") });
+        if (stacks.Count > 0) rows.Children.Add(head);
+        foreach (var s in stacks)
         {
-            if (action == "delete") await s.Client.RemoveAsync(c.Id);
-            else await s.Client.ActAsync(c.Id, action);
+            var g = Row(widths, s == stacks[^1]);
+            Put(g, 0, Go(s.Name, () => App.MainWindow?.Navigate("stack", s.Name)));
+            var (said, brush) = StateOf(s, Docker.Busy.GetValueOrDefault("stack:" + s.Name));
+            Put(g, 1, State(said, brush));
+            Put(g, 2, Text(s.Containers.Count == 0 ? "–" : $"{s.Running} of {s.Containers.Count}"));
+            var names = Text(s.Containers.Count == 0 ? "–" : string.Join(", ", s.Containers.Select(c => c.Service.Length > 0 ? c.Service : c.Name)), "PdcTextSecondaryBrush");
+            ToolTipService.SetToolTip(names, names.Text);
+            Put(g, 3, names);
+            Put(g, 4, Text(string.Join(", ", s.Containers.SelectMany(c => c.Ports).Select(p => p.Public).Distinct()) is { Length: > 0 } p ? p : "–", size: 12, mono: true));
+            rows.Children.Add(g);
         }
-        catch (Exception ex) { _state.Error(c.Name, ex.Message); }
-        finally { _busy.Remove(c.Id); }
-        await Docker.RefreshContainersAsync();
-        if (_view == View.Machine) UpdateMachine();
+        if (stacks.Count == 0) rows.Children.Add(Ui.Label("No stacks yet. A stack is one or more containers that belong together, described in one file you can change and keep."));
+        _tabHost.Content = Card("Stacks", rows);
     }
-
-    private async Task DeleteAsync(DockerContainer c)
-    {
-        var text = (c.IsRunning ? "It's running, and will be stopped first. " : "") + "Anything it stored inside itself is lost. Its volumes and folders are kept."
-            + (c.Stack.Length > 0 ? $" It belongs to the stack \"{c.Stack}\", which makes it again next time it's deployed." : "");
-        if (await Dialogs.ConfirmAsync(XamlRoot, $"Delete the container {c.Name}?", text, "Delete", destructive: true)) await ActAsync(c, "delete", "deleting…");
-    }
-
-    private void Follow(DockerContainer c) => Docker.OpenTerminal($"{c.Name} logs", "pdc-logs", c.Id[..12]);
-
-    private async Task LogsAsync(DockerContainer c)
-    {
-        if (Docker.Session is not { } s) return;
-        string text;
-        try { text = await s.Client.LogsAsync(c.Id); }
-        catch (Exception ex) { _state.Error($"Logs for {c.Name}", ex.Message); return; }
-        var block = new TextBlock { Text = text.Length > 0 ? text : "It hasn't written anything yet.", FontFamily = Mono, FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.NoWrap, Padding = new Thickness(0, 0, 18, 18) };
-        var scroll = new ScrollViewer { Content = block, MaxHeight = 480, MinWidth = 640, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        scroll.Loaded += (_, _) => scroll.DispatcherQueue.TryEnqueue(() => { scroll.UpdateLayout(); scroll.ChangeView(null, scroll.ScrollableHeight, null, true); });
-        var dlg = Dialogs.Create(XamlRoot, $"{c.Name}: latest logs", scroll, "Follow live", "Close");
-        dlg.DefaultButton = ContentDialogButton.Close;
-        dlg.Resources["ContentDialogMaxWidth"] = 960.0;
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary) Follow(c);
-    }
-
-    // ---------------------------------------------------------------- rows
-
-    /// <summary>A table row. Widths are shares of the space; -1 fits its contents, at a steady width.</summary>
-    private static Grid Row(double[] widths, bool last)
-    {
-        var g = new Grid { ColumnSpacing = 12, MinHeight = 44, BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(0, 0, 0, last ? 0 : 1) };
-        foreach (var w in widths) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(166) : new GridLength(w, GridUnitType.Star) });
-        return g;
-    }
-
-    private static Grid Columns3(double a, double b, double lastPixels)
-    {
-        var g = new Grid { ColumnSpacing = 12 };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(a, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(b, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(lastPixels) });
-        return g;
-    }
-
-    private static void Put(Grid g, int column, FrameworkElement e)
-    {
-        Grid.SetColumn(e, column);
-        if (e is TextBlock) e.VerticalAlignment = VerticalAlignment.Center;
-        g.Children.Add(e);
-    }
-
-    private static StackPanel State(string text, string brush) => new()
-    {
-        Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center,
-        Children = { new Ellipse { Width = 8, Height = 8, Fill = Ui.Brush(brush), VerticalAlignment = VerticalAlignment.Center }, Text(text, brush) },
-    };
 }

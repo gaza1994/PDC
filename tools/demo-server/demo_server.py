@@ -445,6 +445,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if demo_docker.STATE.vm:
+        docker_vm_write("PUT", f"nodes/{NODE}/qemu/105/config", {})
     cert, key = os.path.join(HERE, "demo-cert.pem"), os.path.join(HERE, "demo-key.pem")
     if not (os.path.exists(cert) and os.path.exists(key)):
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj", "/CN=pve1.demo",

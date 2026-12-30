@@ -50,7 +50,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
         SetupFailure = null;
         Setup = new DockerSetup(client, m, this);
         Setup.Changed += Raise;
-        Setup.Line += l => _ui.TryEnqueue(() => { _lines.Add(l); if (_lines.Count > 400) _lines.RemoveRange(0, 100); Changed?.Invoke(); });
+        Setup.Line += l => _ui.TryEnqueue(() => { _lines.Add(l); if (_lines.Count > 400) _lines.RemoveRange(0, 100); Pdc.App.Views.DockerUi.Safely(() => Changed?.Invoke()); });
         Raise();
         try
         {
@@ -107,7 +107,7 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
         Raise();
     }
 
-    private void Raise() => (_ui ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread())?.TryEnqueue(() => Changed?.Invoke());
+    private void Raise() => (_ui ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread())?.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => Changed?.Invoke()));
 
     async Task<string> IDockerSetupHost.MakeKeyAsync(DockerMachine m)
     {
@@ -161,8 +161,11 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
             s = new DockerSession(m, Ssh(m), FindAddressAsync, () => state.Store.Save(state.Settings));
             await s.ConnectAsync();
             if (Machine != m) { s.Dispose(); return; } // signed out meanwhile
-            s.FiguresChanged += () => _ui.TryEnqueue(() => Figures?.Invoke());
+            s.FiguresChanged += () => _ui.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => { if (Session == s) { Remember(s); Figures?.Invoke(); } }));
             Session = s;
+            Stacks = new DockerStacks(s.Ssh.RunAsync);
+            if (_looking > 0) s.StartWatching();
+            await RefreshStackFilesAsync();
             await RefreshContainersAsync();
         }
         catch (Exception ex)
@@ -220,11 +223,135 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
         Session = null;
         ConnectError = null;
         Containers = [];
+        _files = [];
+        Stacks = null;
+        Drafts.Clear();
+        Busy.Clear();
+        _history.Clear();
+        _sizes = null;
         Week = [];
         Room = null;
         _ssh?.Forget();
         _ssh = null;
     }
+
+    // ---------------------------------------------------------------- pages looking at it
+
+    private int _looking;
+    private Microsoft.UI.Xaml.DispatcherTimer? _poll;
+    private int _ticks;
+
+    /// <summary>A Docker page opened: keep containers and figures fresh while it's there.</summary>
+    public void Look()
+    {
+        _looking++;
+        Session?.StartWatching();
+        if (_poll is null)
+        {
+            _poll = new() { Interval = TimeSpan.FromSeconds(3) };
+            _poll.Tick += async (_, _) =>
+            {
+                if (_looking == 0) { _poll.Stop(); Session?.StopWatching(); return; }
+                await RefreshContainersAsync();
+                if (++_ticks % 7 == 0) await RefreshStackFilesAsync();
+            };
+        }
+        _poll.Start();
+    }
+
+    /// <summary>It closed. Watching stops at the next tick, unless another Docker page opened meanwhile.</summary>
+    public void LookAway() => _looking--;
+
+    private readonly Dictionary<string, List<(DateTime At, double Cpu, double Memory)>> _history = [];
+
+    /// <summary>A container's figures while PDC has been looking.</summary>
+    public IReadOnlyList<(DateTime At, double Cpu, double Memory)> History(string id) => _history.GetValueOrDefault(id, []);
+
+    private void Remember(DockerSession s)
+    {
+        if (s.Latest is not { } f) return;
+        foreach (var (id, (cpu, memory)) in f.Containers)
+        {
+            if (!_history.TryGetValue(id, out var h)) _history[id] = h = [];
+            h.Add((DateTime.Now, cpu, memory));
+            if (h.Count > 700) h.RemoveRange(0, 100);
+        }
+    }
+
+    // ---------------------------------------------------------------- containers and stacks
+
+    /// <summary>What's being done to something, by container id or "stack:" and its name.</summary>
+    public Dictionary<string, string> Busy { get; } = [];
+    public DockerStacks? Stacks { get; private set; }
+    /// <summary>Stacks being edited, by name ("" for a new one). Kept while you look elsewhere.</summary>
+    public Dictionary<string, StackDraft> Drafts { get; } = [];
+    /// <summary>The container to select when a stack's editor opens next.</summary>
+    public string? OpenAt { get; set; }
+    private IReadOnlyList<(string Name, string File)> _files = [];
+    private (DateTime At, IReadOnlyDictionary<string, long> Sizes)? _sizes;
+
+    public IReadOnlyList<DockerStack> AllStacks => DockerStacks.Combine(_files, Containers);
+
+    public async Task RefreshStackFilesAsync()
+    {
+        if (Stacks is not { } s) return;
+        try
+        {
+            var f = await s.FilesAsync();
+            if (Stacks != s || f.SequenceEqual(_files)) return;
+            _files = f;
+            Raise();
+        }
+        catch (Exception ex) { Log.Write($"Docker: listing stacks failed: {ex.Message}"); }
+    }
+
+    public async Task<IReadOnlyDictionary<string, long>> VolumeSizesAsync()
+    {
+        if (_sizes is { } had && DateTime.Now - had.At < TimeSpan.FromMinutes(2)) return had.Sizes;
+        var r = await Session!.Client.VolumeSizesAsync();
+        _sizes = (DateTime.Now, r);
+        return r;
+    }
+
+    /// <summary>action: start, stop, restart or delete.</summary>
+    public async Task ActAsync(DockerContainer c, string action)
+    {
+        if (Session is not { } s || !Busy.TryAdd(c.Id, Doing(action))) return;
+        Raise();
+        try
+        {
+            if (action == "delete") await s.Client.RemoveAsync(c.Id);
+            else await s.Client.ActAsync(c.Id, action);
+        }
+        catch (Exception ex) { state.Error(c.Name, ex.Message); }
+        finally { Busy.Remove(c.Id); }
+        await RefreshContainersAsync();
+        Raise();
+    }
+
+    /// <summary>Runs something on a stack, marking it busy. Errors reach the caller.</summary>
+    public async Task WithStackAsync(string name, string action, Func<DockerStacks, Task> work)
+    {
+        if (Stacks is not { } s || !Busy.TryAdd("stack:" + name, Doing(action))) return;
+        Raise();
+        try { await work(s); }
+        finally
+        {
+            Busy.Remove("stack:" + name);
+            _sizes = null;
+            await RefreshStackFilesAsync();
+            await RefreshContainersAsync();
+            Raise();
+        }
+    }
+
+    private static string Doing(string action) => action switch
+    {
+        "start" => "starting…", "stop" => "stopping…", "restart" => "restarting…", "delete" => "deleting…",
+        "deploy" => "deploying…", "update" => "updating…", "remove" => "removing…", _ => "working…",
+    };
+
+    public string Link(DockerPort p) => $"{(p.Private is 443 or 8443 || p.Public is 443 or 8443 ? "https" : "http")}://{Machine?.Address}:{p.Public}";
 
     // ---------------------------------------------------------------- terminals
 
@@ -334,4 +461,40 @@ public sealed class DockerService(AppState state) : IDockerSetupHost
     }
 
     private static async Task<bool> IsPendingAsync(PveClient c, Guest vm, string key) => (await c.GetPendingAsync(vm)).Any(p => p.Key == key);
+}
+
+/// <summary>A stack being edited: its files as they are now, and as they were on the machine.</summary>
+public sealed class StackDraft
+{
+    public string Name { get; set; } = "";
+    public required StackFiles Files { get; set; }
+    /// <summary>What's in the YAML box while it can't be read.</summary>
+    public string? Broken { get; set; }
+    public string? Selected { get; set; }
+    /// <summary>From when it was opened; null for a stack that isn't on the machine yet.</summary>
+    public string? Hash { get; set; }
+    public string SavedCompose { get; set; } = "";
+    public string SavedEnv { get; set; } = "";
+    /// <summary>A container on its own that this stack takes over from.</summary>
+    public string? Replaces { get; set; }
+    /// <summary>What a pasted command or a container had that couldn't be carried over.</summary>
+    public IReadOnlyList<string> Missed { get; set; } = [];
+    public string? Failure { get; set; }
+    public bool Changed => Broken is not null || Files.Compose.Text != SavedCompose || Files.Env.Text != SavedEnv;
+
+    public static StackDraft New(string name = "")
+    {
+        var d = new ComposeDraft("app");
+        d.Set("restart", "unless-stopped");
+        return new() { Name = name, Files = new(ComposeFile.Parse("").AddService(d), new EnvFile("")), Selected = "app" };
+    }
+
+    /// <summary>Adds a container, taking the place of the empty one a new stack starts with.</summary>
+    public void Add(ComposeDraft d, IReadOnlyList<string> missed)
+    {
+        var c = Files.Compose;
+        var blank = Hash is null && c.Services is [{ Image: "", Ports.Count: 0, Volumes.Count: 0, Settings.Count: 0 }];
+        Files = (blank ? Files with { Compose = ComposeFile.Parse("") } : Files).Add(d);
+        (Selected, Missed, Broken) = (d.Name, missed, null);
+    }
 }

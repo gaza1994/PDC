@@ -85,7 +85,7 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         return new(compose, p.Length > 1 ? Text(p[1]) : "", Hash(compose));
     }
 
-    internal static string Hash(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+    public static string Hash(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
     /// <summary>docker compose for this stack, using its file when there is one.</summary>
     private static string Compose(DockerStack s, string? file = null) =>
@@ -107,7 +107,7 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         var aside = Q(replaces + "-before-stack");
         var start = replaces is null ? up : $$"""
             docker rename {{old}} {{aside}} && docker stop {{aside}} > /dev/null
-            if {{up}}; then docker rm {{aside}} > /dev/null; else
+            if {{up}}; then docker rm {{aside}} > /dev/null 2>&1 || true; else
               {{Compose(s)}} down > /dev/null 2>&1
               docker rename {{aside}} {{old}}; docker start {{old}} > /dev/null
               echo "The stack didn't start, so the container is back as it was."; exit 1
@@ -180,8 +180,10 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
     // ---------------------------------------------------------------- logs
 
     /// <summary>The command that follows a container's or a stack's output, for <see cref="ParseLog"/>.</summary>
-    public static string FollowContainer(string id, int lines) => $"docker logs -f --timestamps --tail {lines} {id} 2>&1";
-    public static string FollowStack(string name, int lines) => $"docker compose -p {name} logs -f --no-color --timestamps --tail {lines} 2>&1";
+    /// <param name="since">Carry on from this line's <see cref="DockerLogLine.Stamp"/> instead of the last few lines.</param>
+    public static string FollowContainer(string id, int lines, string? since = null) => $"docker logs -f --timestamps {From(lines, since)} {id} 2>&1";
+    public static string FollowStack(string name, int lines, string? since = null) => $"docker compose -p {Q(name)} logs -f --no-color --timestamps {From(lines, since)} 2>&1";
+    private static string From(int lines, string? since) => since is null ? $"--tail {lines}" : $"--since {since}";
 
     [GeneratedRegex(@"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s?(.*)$", RegexOptions.Singleline)] private static partial Regex Stamped();
     [GeneratedRegex(@"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r")] private static partial Regex Escapes();
@@ -192,9 +194,10 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         var who = "";
         if (stack && line.IndexOf(" | ", StringComparison.Ordinal) is > 0 and var i) (who, line) = (line[..i].Trim(), line[(i + 3)..]);
         DateTime? at = null;
-        if (Stamped().Match(line) is { Success: true } m && DateTimeOffset.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var t)) (at, line) = (t.LocalDateTime, m.Groups[2].Value);
+        var stamp = "";
+        if (Stamped().Match(line) is { Success: true } m && DateTimeOffset.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var t)) (at, stamp, line) = (t.LocalDateTime, m.Groups[1].Value, m.Groups[2].Value);
         line = Escapes().Replace(line, "").TrimEnd();
-        return new(at, who, line, Level(line));
+        return new(at, who, line, Level(line)) { Stamp = stamp };
     }
 
     [GeneratedRegex(@"\b(error|err|fatal|panic|critical|exception)\b", RegexOptions.IgnoreCase)] private static partial Regex Bad();
@@ -206,6 +209,10 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
 
 public enum LogLevel { Plain, Warning, Error }
 
-public sealed record DockerLogLine(DateTime? At, string Who, string Text, LogLevel Level);
+public sealed record DockerLogLine(DateTime? At, string Who, string Text, LogLevel Level)
+{
+    /// <summary>The time exactly as Docker wrote it.</summary>
+    public string Stamp { get; init; } = "";
+}
 
 public sealed class StackChangedException() : Exception("The file was changed on the Docker machine since you opened it.");

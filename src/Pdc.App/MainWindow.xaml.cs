@@ -137,7 +137,7 @@ public sealed partial class MainWindow : Window
     public void OpenGuest(int vmid) => Navigate("guest", vmid);
 
     /// <summary>
-    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), docker, images, backups,
+    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), docker, container (name), stack (name, or none for a new one), images, backups,
     /// activity, datacenter or settings. The sidebar follows: Guests opens out on a guest's page,
     /// Hosts on a host's page. For a host, <paramref name="tab"/> picks the tab to open on (e.g. "updates").
     /// </summary>
@@ -157,6 +157,15 @@ public sealed partial class MainWindow : Window
             case "host" when arg is string node:
                 if (!(ContentFrame.Content is HostPage hp && hp.Node == node)) ContentFrame.Navigate(typeof(HostPage), node);
                 if (tab is not null && ContentFrame.Content is HostPage page) page.ShowTab(tab);
+                break;
+            case "container" when arg is string c:
+                if (ContentFrame.Content is not ContainerPage) ContentFrame.Navigate(typeof(ContainerPage), c);
+                (ContentFrame.Content as ContainerPage)?.Show(c, tab);
+                break;
+            case "stack":
+                // Without a name: a new one.
+                if (ContentFrame.Content is not StackPage) ContentFrame.Navigate(typeof(StackPage), arg);
+                (ContentFrame.Content as StackPage)?.Show(arg as string ?? "", tab ?? (_navKey == "stack" ? null : "summary"));
                 break;
             default:
                 if (!_pages.TryGetValue(key, out var type)) return;

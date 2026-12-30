@@ -133,6 +133,27 @@ public sealed class DockerSsh(DockerMachine machine, string sshExe, string? dire
         }
     }
 
+    /// <summary>
+    /// Wraps a command that runs until told to stop. When this side goes away its standard input
+    /// ends, and the command is ended with it; otherwise a quiet one would stay behind for good.
+    /// </summary>
+    internal static string EndsWithUs(string command) =>
+        $"{{ {command}; kill $$; }} & p=$!; cat > /dev/null 2>&1; pkill -P $p; kill $p 2>/dev/null";
+
+    /// <summary>Runs a command until it ends or is cancelled, passing on each line. Never throws for a dropped connection.</summary>
+    public async Task FollowAsync(string command, Action<string> onLine, CancellationToken ct)
+    {
+        var info = For(EndsWithUs(command));
+        info.RedirectStandardInput = info.RedirectStandardOutput = true;
+        info.StandardOutputEncoding = Encoding.UTF8;
+        info.UseShellExecute = false;
+        info.CreateNoWindow = true;
+        using var p = Process.Start(info) ?? throw new IOException("ssh did not start.");
+        using var kill = ct.Register(() => { try { p.Kill(entireProcessTree: true); } catch { /* already gone */ } });
+        try { while (await p.StandardOutput.ReadLineAsync(ct) is { } line) onLine(line); }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException) { /* over */ }
+    }
+
     /// <summary>Makes an ed25519 key pair without leaving it on disk.</summary>
     public static async Task<(string Private, string Public)> MakeKeyAsync(string keygenExe)
     {

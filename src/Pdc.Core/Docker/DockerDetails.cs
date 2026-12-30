@@ -118,6 +118,7 @@ public sealed record DockerDetails(string Id, string Name, string Image, DateTim
 
         bool Any(string key) => At(host, key) is { } v && (v.ValueKind == JsonValueKind.Array && v.GetArrayLength() > 0 || v.ValueKind == JsonValueKind.Object && v.EnumerateObject().Any());
         if (Any("DeviceRequests")) missed.Add("graphics card access (--gpus)");
+        if (Yes(host, "AutoRemove")) missed.Add("deleting itself when it stops (--rm), so PDC couldn't put it back if the stack didn't start");
         if (Any("Ulimits")) missed.Add("limits (--ulimit)");
         if (Any("Sysctls")) missed.Add("kernel settings (--sysctl)");
         if (Any("Tmpfs")) missed.Add("temporary folders (--tmpfs)");

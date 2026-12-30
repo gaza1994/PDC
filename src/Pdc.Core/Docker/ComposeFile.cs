@@ -100,9 +100,9 @@ public sealed partial class ComposeFile
 
     private Node? Read()
     {
+        var p = new Parser(new StringReader(Text));
         try
         {
-            var p = new Parser(new StringReader(Text));
             Node? root = null;
             var documents = 0;
             while (p.MoveNext())
@@ -118,6 +118,11 @@ public sealed partial class ComposeFile
             var why = ex.Message;
             if (why.IndexOf("): ", StringComparison.Ordinal) is > 0 and var cut) why = why[(cut + 3)..];
             throw new ComposeException(why.Trim(), (int)Math.Min(ex.Start.Line, _starts.Length));
+        }
+        catch (Exception ex) when (ex is not ComposeException)
+        {
+            // The YAML library trips over some unclosed brackets instead of reporting them.
+            throw new ComposeException("Something here isn't finished, perhaps a bracket or a quote that isn't closed.", (int)Math.Min(p.Current?.End.Line ?? 0, _starts.Length));
         }
     }
 

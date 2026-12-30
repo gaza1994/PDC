@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is next. See [Where phase 1 stands](#where-phase-1-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is built and checked against the demo, but not tried on a real host yet. See [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 
@@ -187,7 +187,27 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - Growing the disk inside Debian, and formatting the second disk.
 - The usage log that the advice relies on. It needs a few minutes before peaks appear, and a week before PDC suggests less.
 
-**Next:** phase 2, starting with test 4 (editing YAML without disturbing it) and the container page.
+## Where phase 2 stands
+
+**Built**
+- Core (`src/Pdc.Core/Docker`): `ComposeFile` changes one value in a compose file and refuses any edit that would alter something else. Also `.env` files, reading `docker run`, container details, and everything stacks do.
+- App: `ContainerPage`, `StackPage`, `StackEditor` (builder and YAML, each following the other), `LogView`, a Stacks tab, and the sidebar list.
+- Demo: `DEMO_DOCKER=ready` starts with the Docker machine already set up. Stacks and live logs work in it.
+
+**Checked**
+- Test 4 passed: awkward files keep their comments, layout and unknown options. Thousands of half-typed files are read without an unexpected error.
+- On screen, against the demo: every tab of both pages, a port clash and the failed deploy it causes, a bad name, broken YAML, **Paste docker run**, a new stack, swapping a container for a stack, a stack with passwords, and removing a stack with its data.
+
+**Still to be seen on a real host**
+- All of it, mainly deploying, updating and removing with the real `docker compose`, and putting the old container back when a swap fails.
+- That following a log leaves nothing running on the VM when PDC is killed.
+- Tab and Enter in the YAML box.
+
+**Left for later**
+- Changing a container that isn't in a stack without making it one (phase 3).
+- Saying by itself when an image has an update (phase 4). **Update** fetches whatever is newer when pressed.
+
+**Next:** try phase 2 on a real host, then phase 3.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.
