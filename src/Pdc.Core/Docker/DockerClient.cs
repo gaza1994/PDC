@@ -13,6 +13,10 @@ public sealed record DockerPort(int Private, int Public, string Protocol)
 
 public sealed record DockerContainer(string Id, string Name, string Image, string State, string Status, string Stack, IReadOnlyList<DockerPort> Ports)
 {
+    /// <summary>Its name in the stack's file, and where that file is.</summary>
+    public string Service { get; init; } = "";
+    public string StackFolder { get; init; } = "";
+    public string StackFile { get; init; } = "";
     public bool IsRunning => State is "running";
     /// <summary>Docker's wording for a container that ended with an error, e.g. "Exited (1) 2 hours ago".</summary>
     public bool Failed => State is "dead" or "restarting" || (State == "exited" && !Status.StartsWith("Exited (0)", StringComparison.Ordinal)
@@ -63,10 +67,33 @@ public sealed class DockerClient(HttpClient http)
                 if (!p.TryGetProperty("PublicPort", out var pub) || (p.TryGetProperty("IP", out var ip) && ip.GetString() is "127.0.0.1" or "::1")) continue;
                 ports.Add(new DockerPort(p.GetProperty("PrivatePort").GetInt32(), pub.GetInt32(), p.GetProperty("Type").GetString() ?? "tcp"));
             }
-        var stack = e.TryGetProperty("Labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty("com.docker.compose.project", out var c) ? c.GetString() ?? "" : "";
+        string Label(string k) => e.TryGetProperty("Labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty("com.docker.compose." + k, out var c) ? c.GetString() ?? "" : "";
         var name = e.TryGetProperty("Names", out var n) && n.ValueKind == JsonValueKind.Array && n.GetArrayLength() > 0 ? n[0].GetString()!.TrimStart('/') : S("Id")[..12];
         // IPv4 and IPv6 are listed separately.
-        return new DockerContainer(S("Id"), name, S("Image"), S("State"), S("Status"), stack, ports.Distinct().OrderBy(p => p.Public).ToList());
+        return new DockerContainer(S("Id"), name, S("Image"), S("State"), S("Status"), Label("project"), ports.Distinct().OrderBy(p => p.Public).ToList())
+            { Service = Label("service"), StackFolder = Label("project.working_dir"), StackFile = Label("project.config_files") };
+    }
+
+    /// <summary>Everything about one container.</summary>
+    public async Task<DockerDetails> DetailsAsync(string id, CancellationToken ct = default)
+    {
+        using var c = JsonDocument.Parse(await SendAsync(HttpMethod.Get, $"containers/{id}/json", ct));
+        JsonDocument? image = null;
+        // The image says which settings are its own. It may have been deleted since.
+        try { image = JsonDocument.Parse(await SendAsync(HttpMethod.Get, $"images/{c.RootElement.GetProperty("Image").GetString()}/json", ct)); }
+        catch (InvalidOperationException) { }
+        using (image) return DockerDetails.Parse(c.RootElement, image?.RootElement);
+    }
+
+    /// <summary>How much each named volume holds. Docker measures them, so this can take a while.</summary>
+    public async Task<IReadOnlyDictionary<string, long>> VolumeSizesAsync(CancellationToken ct = default)
+    {
+        using var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, "system/df?type=volume", ct));
+        var r = new Dictionary<string, long>();
+        if (d.RootElement.TryGetProperty("Volumes", out var vs) && vs.ValueKind == JsonValueKind.Array)
+            foreach (var v in vs.EnumerateArray())
+                if (v.TryGetProperty("UsageData", out var u) && u.ValueKind == JsonValueKind.Object && u.GetProperty("Size").GetInt64() is >= 0 and var size) r[v.GetProperty("Name").GetString()!] = size;
+        return r;
     }
 
     /// <summary>action: start, stop or restart.</summary>
