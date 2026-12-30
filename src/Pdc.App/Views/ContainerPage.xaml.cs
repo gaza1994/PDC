@@ -177,6 +177,8 @@ public sealed partial class ContainerPage : Page
         var facts = Facts(
             ("Ports", Ports(Docker, c, 12)),
             ("Stack", c.Stack.Length > 0 ? Go(c.Stack, () => App.MainWindow?.Navigate("stack", c.Stack)) : Text("On its own")),
+            ("Service", Text(c.Service.Length > 0 ? c.Service : "–")),
+            ("Container name", Wrapped(c.Name, mono: true)),
             ("Restarts", Text(d.Restart switch { "always" => "Always", "unless-stopped" => "Unless you stop it", "on-failure" => "After an error", _ => "Never" })),
             ("Health", d.Health switch { "healthy" => State("Healthy", "PdcRunningBrush"), "unhealthy" => State("Unhealthy", "PdcDangerBrush"), "starting" => State("Checking…", "PdcBusyBrush"), _ => Text("No check") }),
             ("Networks", nets),

@@ -200,14 +200,15 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 
 **Tried on a real host**
 - Pasting a `docker run` command, deploying, logs, and changing a port and deploying again.
-- Renaming a service failed: compose made the new container before removing the old one, and both had the same `container_name`. PDC now removes containers whose service has gone from the file before it runs `up`, once the images are there. Not tried on a real host since.
+- Renaming a service failed: compose made the new container before removing the old one, and both had the same `container_name`. PDC now removes containers whose service has gone from the file before it runs `up`, once the images are there. Renaming works since.
 
 **Added after that**
 - `.env` as rows, with paste and import. It says which values no container gets, because compose only uses `.env` to fill in `${NAME}`, and can pass them on.
+- Service and container names told apart: a stack's containers go by their service, the builder has a box for each name, and renaming a service takes a `container_name` that was the same along with it.
 - Suggestions while typing YAML (`ComposeHints`), also on Ctrl+Space.
 
 **Still to be seen on a real host**
-- Renaming a service, updating, removing, and putting the old container back when a swap fails.
+- Updating, removing, and putting the old container back when a swap fails.
 - That following a log leaves nothing running on the VM when PDC is killed.
 - Tab, Enter and the arrow keys in the YAML box, with and without suggestions showing.
 

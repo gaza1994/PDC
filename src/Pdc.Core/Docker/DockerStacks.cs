@@ -11,6 +11,8 @@ public sealed record DockerStack(string Name, string Folder, string File, IReadO
     /// <summary>In the folder PDC looks after, so removing it may tidy up its files.</summary>
     public bool IsOurs => Folder == $"{DockerStacks.Root}/{Name}";
     public bool Failed => Containers.Any(c => c.Failed);
+    /// <summary>What to call a container within its stack: its service, unless several share that.</summary>
+    public string NameOf(DockerContainer c) => c.Service.Length == 0 || Containers.Count(x => x.Service == c.Service) > 1 ? c.Name : c.Service;
 }
 
 /// <summary>A stack's files as they are on the machine. Hash: to notice if they change there meanwhile.</summary>

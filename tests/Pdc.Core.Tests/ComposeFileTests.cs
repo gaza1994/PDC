@@ -80,7 +80,8 @@ public class ComposeFileTests
         Assert.Equal([new("config", "/config"), new("/data/media", "/media:ro")], j.Volumes);
         Assert.Equal([new("*common", "", true)], j.Settings);
         Assert.Contains("environment", j.Locked);
-        Assert.Equal(["container_name", "devices", "healthcheck"], j.Extra);
+        Assert.Equal(["devices", "healthcheck"], j.Extra);
+        Assert.Equal("jelly", j.ContainerName);
         Assert.Equal([new("8989", "8989", true)], f.Services[1].Ports);
         Assert.Equal(["jellyfin"], f.Services[1].After);
         Assert.Equal(new ComposeRow("NOTE", "hello world"), f.Services[1].Settings[1]);
@@ -191,6 +192,34 @@ public class ComposeFileTests
         Assert.Contains("image: jellyfin/jellyfin:latest  # pinned later", f.Text);
         Assert.Throws<ComposeException>(() => File.Rename("jellyfin", "db"));
         Assert.Throws<ComposeException>(() => File.Rename("jellyfin", "a b"));
+    }
+
+    [Fact]
+    public void A_container_name_follows_only_when_asked()
+    {
+        var f = ComposeFile.Parse("services:\n  web:\n    image: a\n    container_name: \"web\" # fixed\n  db:\n    image: b\n    container_name: web-db\n    depends_on: [web]\n");
+        Assert.Equal("services:\n  server:\n    image: a\n    container_name: \"server\" # fixed\n  db:\n    image: b\n    container_name: web-db\n    depends_on: [server]\n", f.Rename("web", "server", container: true).Text);
+        Assert.Equal("web", f.Rename("web", "server").Services[0].ContainerName);
+        // One that has none doesn't get one.
+        Assert.DoesNotContain("container_name", ComposeFile.Parse("services:\n  web:\n    image: a\n").Rename("web", "x", container: true).Text);
+    }
+
+    [Fact]
+    public void Container_names_are_checked()
+    {
+        var f = ComposeFile.Parse("services:\n  web:\n    image: a\n  db:\n    image: b\n    container_name: data\n");
+        Assert.Equal("site", f.SetContainerName("web", "site").Services[0].ContainerName);
+        Assert.Equal("${NAME}", f.SetContainerName("web", "${NAME}").Services[0].ContainerName);
+        Assert.DoesNotContain("container_name", f.SetContainerName("db", "").Text);
+        foreach (var bad in new[] { "a", "-web", "a b", "data" }) Assert.Throws<ComposeException>(() => f.SetContainerName("web", bad));
+    }
+
+    [Fact]
+    public void Containers_go_by_their_service_unless_several_share_it()
+    {
+        DockerContainer C(string name, string service) => new(name, name, "a", "running", "Up", "s", []) { Service = service };
+        var s = new DockerStack("s", "", "", [C("uptime-kuma", "server"), C("s-web-1", "web"), C("s-web-2", "web"), C("odd", "")]);
+        Assert.Equal(["server", "s-web-1", "s-web-2", "odd"], s.Containers.Select(s.NameOf));
     }
 
     [Fact]

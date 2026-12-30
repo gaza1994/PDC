@@ -296,7 +296,7 @@ public sealed partial class DockerPage
 
         var shown = Docker.Containers
             .Where(c => _filter == "all" || c.IsRunning == (_filter == "running"))
-            .Where(c => _search.Length == 0 || $"{c.Name} {c.Image} {c.Stack}".Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+            .Where(c => _search.Length == 0 || $"{c.Name} {c.Service} {c.Image} {c.Stack}".Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
         var rows = new StackPanel();
         var head = Row([.. Widths, -1], last: false);
         foreach (var (t, i) in new[] { "NAME", "STACK", "STATE", "IMAGE", "PORT", "CPU", "MEMORY" }.Select((t, i) => (t, i)))

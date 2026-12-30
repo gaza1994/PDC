@@ -144,7 +144,7 @@ public sealed partial class StackPage : Page
         try
         {
             await WithOutputAsync(XamlRoot, $"Updating {s.Name}", line => Docker.WithStackAsync(s.Name, "update", x => x.ActAsync(s, "update", line)));
-            var after = Docker.AllStacks.FirstOrDefault(x => x.Name == s.Name)?.Containers.Where(c => !before.Contains(c.Id)).Select(c => c.Name).ToList() ?? [];
+            var after = Docker.AllStacks.FirstOrDefault(x => x.Name == s.Name) is { } fresh ? fresh.Containers.Where(c => !before.Contains(c.Id)).Select(fresh.NameOf).ToList() : [];
             _state.Info(s.Name, after.Count == 0 ? "Everything was already up to date" : $"Updated {string.Join(", ", after)}");
         }
         catch (Exception ex) { _state.Error($"Updating {s.Name}", ex.Message); }
@@ -190,7 +190,9 @@ public sealed partial class StackPage : Page
         foreach (var c in s.Containers)
         {
             var g = Row(widths, c == s.Containers[^1]);
-            Put(g, 0, Go(c.Name, () => App.MainWindow?.Navigate("container", c.Name)));
+            var name = Go(s.NameOf(c), () => App.MainWindow?.Navigate("container", c.Name));
+            ToolTipService.SetToolTip(name, $"Container {c.Name}");
+            Put(g, 0, name);
             var (said, brush) = StateOf(c, Docker.Busy.GetValueOrDefault(c.Id));
             Put(g, 1, State(said, brush));
             var image = Text(c.Image, size: 12, mono: true);

@@ -338,9 +338,21 @@ internal sealed partial class StackEditor
         var name = s.Name; // follows renames
         var f = new StackPanel { Spacing = 16 };
 
-        var (nameErr, imageErr, restartErr) = (Error(), Error(), Error());
+        var (nameErr, containerErr, imageErr, restartErr) = (Error(), Error(), Error(), Error());
         var chip = _names.Children.OfType<Button>().First(b => (string)b.Content == s.Name);
-        var nameBox = Box(name, "e.g. jellyfin", v => { if (Try(x => x with { Compose = x.Compose.Rename(name, v.Trim()) }, nameErr)) { _d.Selected = name = v.Trim(); chip.Content = name; } });
+        // Two names that are the same stay the same. Decided here rather than at each key, or typing past a match would join them.
+        var together = s.ContainerName == s.Name && !s.Locked.Contains("container_name");
+        var containerBox = Box(s.ContainerName, "Docker makes one up", v => { if (Try(x => x with { Compose = x.Compose.SetContainerName(name, v.Trim()) }, containerErr)) together = v.Trim() == name; });
+        containerBox.IsEnabled = !s.Locked.Contains("container_name");
+        ToolTipService.SetToolTip(containerBox, "What docker ps and docker logs call it. Leave it empty unless you want a fixed name.");
+        var nameBox = Box(name, "e.g. jellyfin", v =>
+        {
+            if (!Try(x => x with { Compose = x.Compose.Rename(name, v.Trim(), together) }, nameErr)) return;
+            _d.Selected = name = v.Trim();
+            chip.Content = name;
+            if (together) containerBox.Text = name;
+        });
+        ToolTipService.SetToolTip(nameBox, "Its name in the compose file, and the address the stack's other containers reach it at.");
         var imageBox = Box(s.Image, "e.g. jellyfin/jellyfin:latest", v => Try(x => x with { Compose = x.Compose.Set(name, "image", v.Trim()) }, imageErr));
         var restart = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(6) };
         var rules = new List<(string Value, string Label)> { ("", "Never"), ("unless-stopped", "Unless you stop it"), ("always", "Always"), ("on-failure", "After an error") };
@@ -351,8 +363,8 @@ internal sealed partial class StackEditor
         restart.SelectionChanged += (_, _) => Try(x => x with { Compose = x.Compose.Set(name, "restart", rules[restart.SelectedIndex].Value) }, restartErr);
         imageBox.IsEnabled = !s.Locked.Contains("image");
         restart.IsEnabled = !s.Locked.Contains("restart");
-        f.Children.Add(Columns(1, 1, Field("Name", nameBox, nameErr), Field("Restart it", restart, restartErr)));
-        f.Children.Add(Field("Image", imageBox, imageErr));
+        f.Children.Add(Columns(1, 1, Field("Service name", nameBox, nameErr), Field("Container name (optional)", containerBox, containerErr)));
+        f.Children.Add(Columns(1, 1, Field("Image", imageBox, imageErr), Field("Restart it", restart, restartErr)));
 
         f.Children.Add(Rows("Ports", "Port on your network", "Port in the container", "8080", "80", s.Ports, s.Locked.Contains("ports"), "Add a port",
             (i, a, b) => x => x with { Compose = x.Compose.SetPort(name, i, a, b) }, i => x => x with { Compose = x.Compose.Remove(name, "ports", i) }, (a, b) => b.Trim().Length > 0));

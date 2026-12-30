@@ -19,7 +19,11 @@ public sealed record ComposeRow(string A, string B, bool Locked = false);
 /// <summary>What the builder shows of one container. Start and Length are its place in the text.</summary>
 public sealed record ComposeService(string Name, string Image, string Restart,
     IReadOnlyList<ComposeRow> Ports, IReadOnlyList<ComposeRow> Volumes, IReadOnlyList<ComposeRow> Settings,
-    IReadOnlyList<string> After, IReadOnlyList<string> Extra, IReadOnlySet<string> Locked, int Start, int Length);
+    IReadOnlyList<string> After, IReadOnlyList<string> Extra, IReadOnlySet<string> Locked, int Start, int Length)
+{
+    /// <summary>The name its container is given, or empty when Docker makes one up from the stack and the service.</summary>
+    public string ContainerName { get; init; } = "";
+}
 
 /// <summary>A container to add to a file: keys in order, each a string, a list of strings, or name and value pairs.</summary>
 public sealed class ComposeDraft(string name)
@@ -52,7 +56,7 @@ public sealed class ComposeDraft(string name)
 public sealed partial class ComposeFile
 {
     private static readonly string[] Order = ["image", "container_name", "restart", "depends_on", "ports", "volumes", "environment"];
-    private static readonly HashSet<string> Known = ["image", "restart", "depends_on", "ports", "volumes", "environment"];
+    private static readonly HashSet<string> Known = ["image", "container_name", "restart", "depends_on", "ports", "volumes", "environment"];
 
     public string Text { get; }
     public IReadOnlyList<ComposeService> Services { get; }
@@ -194,7 +198,7 @@ public sealed partial class ComposeFile
         if (after is { Fixed: true } or { Kind: Kind.Scalar, IsEmpty: false }) locked.Add("depends_on");
         return new(key.Value, One("image"), One("restart"), Many("ports", SplitPort), Many("volumes", SplitVolume), Many("environment", SplitSetting),
             after?.Kind == Kind.List ? after.Items.Select(i => i.Value).ToList() : after?.Pairs.Select(p => p.Key.Value).ToList() ?? [],
-            v.Pairs.Select(p => p.Key.Value).Where(k => !Known.Contains(k)).ToList(), locked, key.Start, Math.Max(key.End + 1, v.End) - key.Start);
+            v.Pairs.Select(p => p.Key.Value).Where(k => !Known.Contains(k)).ToList(), locked, key.Start, Math.Max(key.End + 1, v.End) - key.Start) { ContainerName = One("container_name") };
     }
 
     // ---------------------------------------------------------------- splitting and joining
@@ -320,6 +324,19 @@ public sealed partial class ComposeFile
     // ---------------------------------------------------------------- single values
 
     /// <summary>Sets image or restart. An empty restart rule removes it.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]+$")] private static partial Regex ContainerNames();
+
+    /// <summary>Gives a service's container a fixed name. Empty leaves the name to Docker.</summary>
+    public ComposeFile SetContainerName(string service, string name)
+    {
+        if (name.Length > 0 && !name.Contains('$'))
+        {
+            if (!ContainerNames().IsMatch(name)) throw new ComposeException("A container's name has two or more letters, numbers, dots, dashes and _, and starts with a letter or number.");
+            if (Services.FirstOrDefault(s => s.Name != service && s.ContainerName == name) is { } other) throw new ComposeException($"{other.Name} already has that container name.");
+        }
+        return Set(service, "container_name", name);
+    }
+
     public ComposeFile Set(string service, string key, string value)
     {
         var s = Find(service);
@@ -439,7 +456,8 @@ public sealed partial class ComposeFile
 
     // ---------------------------------------------------------------- whole containers
 
-    public ComposeFile Rename(string service, string name)
+    /// <param name="container">Give its container_name the new name too, if it has one.</param>
+    public ComposeFile Rename(string service, string name, bool container = false)
     {
         if (name == service) return this;
         if (!ServiceName().IsMatch(name)) throw new ComposeException("A container's name uses letters, numbers, dots, dashes and _.");
@@ -453,6 +471,12 @@ public sealed partial class ComposeFile
         foreach (var (k, v) in _services!.Pairs)
         {
             if (v.Kind != Kind.Map) continue;
+            if (container && k.Value == service && v.Get("container_name") is { Fixed: false, Kind: Kind.Scalar, IsEmpty: false } own)
+            {
+                spots.Add((own.Start, own.End, Quote(name, own.Style)));
+                touched.Add(Path("services", service, "container_name"));
+                touched.Add(Path("services", name, "container_name"));
+            }
             var d = v.Get("depends_on");
             foreach (var n in (d?.Items ?? []).Concat(d?.Pairs.Select(p => p.Key) ?? []).Where(n => n.Value == service && !n.Fixed)) spots.Add((n.Start, n.End, Quote(name)));
             if (v.Get("network_mode") is { Fixed: false } m && m.Value == "service:" + service) spots.Add((m.Start, m.End, Quote("service:" + name, m.Style)));
