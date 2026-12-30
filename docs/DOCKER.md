@@ -163,6 +163,7 @@ These decide details of the design, so they're tested on a throwaway VM before a
 | 2. Pages and stacks | Container page, then the stack page with its YAML editor, deploy and update, then the visual builder, then Paste docker run |
 | 3. The rest of Docker | Single containers, images, volumes, networks, clean-up |
 | 4. Fits in everywhere | Ctrl+K, Home's "Needs attention", image update badges, adding an existing Docker machine |
+| 5. Moving and private images | Export a stack to one file and import it elsewhere, load images from a TAR, sign in to Docker Hub, GitHub and other registries |
 
 Phase 1 ends with a real run on the PVE host, started by its owner.
 
@@ -230,6 +231,33 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 - Reported working on 2026-12-30, after being asked to try a new container, a change, a change that fails, cleaning up images and updating one.
 
 **Next:** phase 4.
+
+## Phase 5: moving stacks, and private images
+
+**Export a stack** (stack page, **⋯ → Export…**)
+- One file, saved on the PC: the compose file, every image the stack uses, and a list of what's inside.
+- `.env` is a tick box, off to begin with, because it usually holds passwords.
+- Data is a tick box, with sizes shown. It covers the stack's named volumes. The stack stops while they're copied, so databases copy cleanly, then starts again, also when the copy fails.
+- Folders on the machine (`/srv/media:/media`) aren't included. The box lists them, so nobody finds out afterwards.
+- Images only run on the same kind of processor. The list records it, and importing on another kind warns first.
+
+**Import a stack** (Stacks tab)
+- Shows what's inside before anything changes: name, containers, ports already taken, volumes that already exist.
+- Never overwrites a stack or a volume. It asks for another name instead.
+- The file comes from outside, so its names and paths are checked before anything is unpacked.
+
+**Import an image** (Images tab)
+- Loads a TAR made by `docker save`, and says which images arrived. One image can be exported the same way.
+- A TAR made by `docker export` is a container's files, not an image. It's recognised and explained.
+
+**Registries**
+- Public images from anywhere already work by full name, such as `ghcr.io/owner/app:1.2`.
+- Sign in with a user name and access token to Docker Hub, GitHub (`ghcr.io`) or another address. The token is tried when it's added.
+- GitHub needs a classic token with `read:packages`.
+- Tokens stay in Windows Credential Manager. The machine gets them only for the length of a download, so none are left on the VM.
+- Used everywhere PDC downloads: images, new containers, stacks and updates. Commands typed in the machine's shell don't have them.
+
+**To prove first:** sending several GB over the SSH connection, with progress and cancel, and no half-finished files left on either side.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.
