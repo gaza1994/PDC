@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is built, and set-up has worked on a real host. Changing the VM's size there is still to be tried. See [Where phase 1 stands](#where-phase-1-stands).
+**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is next. See [Where phase 1 stands](#where-phase-1-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 
@@ -180,14 +180,14 @@ Phase 1 ends with a real run on the PVE host, started by its owner.
 
 **Checked on a real host**
 - Set-up from start to finish, and live figures once a script mistake was fixed. VMs set up before that fix are repaired when PDC next connects.
+- **Change size…**: a core and 1 GB of memory added, then taken away again, with PDC reconnecting after the restart.
+- Containers: start, stop, and deleting one while it's running.
 
-**Only a real host can show**
-- The rule that switches new cores on.
-- What PVE says when memory or cores are taken away, and that the restart applies it.
+**Still to be seen on a real host**
 - Growing the disk inside Debian, and formatting the second disk.
 - The usage log that the advice relies on. It needs a few minutes before peaks appear, and a week before PDC suggests less.
 
-**Next:** the owner tries **Change size…** on the real host.
+**Next:** phase 2, starting with test 4 (editing YAML without disturbing it) and the container page.
 
 ## Rules
 - The rules in [ROADMAP.md](ROADMAP.md) apply here too: core first with tests, confirm anything destructive, long actions show in Activity.
