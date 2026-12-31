@@ -38,7 +38,9 @@ internal static class ContainerDialog
         {
             try
             {
-                await WithOutputAsync(root, $"Changing {c.Name}", say => docker.ReplaceAsync(c, f, say));
+                string? left = null;
+                await WithOutputAsync(root, $"Changing {c.Name}", async say => left = await docker.ReplaceAsync(c, f, say));
+                if (left is not null) { AppState.Current.Error(c.Name, left); return null; }
                 AppState.Current.Info(c.Name, "Changed.");
                 return f.Name.Length > 0 ? f.Name : c.Name;
             }
@@ -103,14 +105,6 @@ internal static class ContainerDialog
 
     private static StackPanel Field(string label, UIElement input) => Stacked(5, Ui.Label(label, 12), input);
 
-    private static TextBox Box(string text, string hint, Action<string> changed)
-    {
-        var b = new TextBox { Text = text, PlaceholderText = hint, PlaceholderForeground = Ui.Brush("PdcTextTertiaryBrush"), CornerRadius = new CornerRadius(6), IsSpellCheckEnabled = false };
-        var was = text;
-        b.TextChanged += (_, _) => { if (b.Text != was) changed(was = b.Text); };
-        return b;
-    }
-
     private static ComboBox Choice(IEnumerable<(string Value, string Label)> items, string now, Action<string> changed)
     {
         var c = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(6) };
@@ -158,14 +152,8 @@ internal static class ContainerDialog
         void Heads() => heads.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         void AddRow(string[] r)
         {
-            FrameworkElement second;
-            if (settings && StackFiles.IsSecret(r[0]))
-            {
-                var p = new PasswordBox { Password = r[1], CornerRadius = new CornerRadius(6), PasswordRevealMode = PasswordRevealMode.Peek };
-                p.PasswordChanged += (_, _) => { if (p.Password != r[1]) { r[1] = p.Password; Tell(); } };
-                second = p;
-            }
-            else second = Box(r[1], hintB, v => { r[1] = v; Tell(); });
+            void Typed(string v) { r[1] = v; Tell(); }
+            Control second = settings && StackFiles.IsSecret(r[0]) ? SecretBox(r[1], Typed) : Box(r[1], hintB, Typed);
             var x = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 7, 8, 7) };
             ToolTipService.SetToolTip(x, "Remove");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(x, "Remove");

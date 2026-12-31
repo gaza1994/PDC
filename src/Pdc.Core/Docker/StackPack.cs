@@ -179,15 +179,20 @@ public static partial class StackPack
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { throw new InvalidOperationException("That file is damaged, or isn't a stack that PDC exported."); }
     }
 
+    /// <summary>On every volume an import makes, saying which import. Undoing one only deletes its own.</summary>
+    private const string Label = "pdc.import";
+    private const string ReadLabel = "docker volume inspect -f '{{index .Labels \"" + Label + "\"}}'";
+
     /// <summary>Fills a new volume. One that's already there is never touched.</summary>
-    internal static string WriteVolumeScript(PackVolume v, string stack)
+    internal static string WriteVolumeScript(PackVolume v, string stack, string import)
     {
         var (name, labels) = (Q(v.For(stack)), v.External ? "" : $"--label com.docker.compose.project={stack} --label com.docker.compose.volume={v.Key} ");
         return $"""
             # pdc-move write-volume {v.For(stack)}
             {Root}
             if docker volume inspect {name} > /dev/null 2>&1; then echo "There's already a volume called {v.For(stack)}." >&2; exit 3; fi
-            docker volume create {labels}{name} > /dev/null || exit 3
+            docker volume create --label {Label}={import} {labels}{name} > /dev/null || exit 3
+            if [ "$({ReadLabel} {name})" != {import} ]; then echo "There's already a volume called {v.For(stack)}." >&2; exit 3; fi
             d=$(docker volume inspect -f '{"{{.Mountpoint}}"}' {name}) && $S tar -C "$d" --numeric-owner -xpf -
             """;
     }
@@ -201,6 +206,7 @@ public static partial class StackPack
     {
         if (!DockerStacks.IsName(name)) throw new InvalidOperationException($"\"{name}\" isn't a name a stack can have.");
         var made = new List<string>();
+        var import = Guid.NewGuid().ToString("n");
         var saved = false;
         try
         {
@@ -217,9 +223,9 @@ public static partial class StackPack
             foreach (var (v, i) in pack.List.Volumes.Select((v, i) => (v, i)))
             {
                 var called = v.For(name);
-                // Counted as made even when cancelled halfway. Code 3 means it wasn't.
+                // Counted as made even when cancelled halfway; its label tells then. Code 3 means it wasn't.
                 made.Add(called);
-                var r = await Send(Tar(i), WriteVolumeScript(v, name), $"Copying the data into {called}").ConfigureAwait(false);
+                var r = await Send(Tar(i), WriteVolumeScript(v, name, import), $"Copying the data into {called}").ConfigureAwait(false);
                 if (r.Code == 3) made.Remove(called);
                 if (!r.Ok) throw new InvalidOperationException(r.Code == 3 ? r.Last : $"Copying the data into {called} failed: {r.Last}");
             }
@@ -230,7 +236,7 @@ public static partial class StackPack
         {
             say(new("Tidying up", 0, 0));
             // The other side may still be closing its files after being cut off.
-            try { await copy.DownloadAsync($"# pdc-move undo\nfor v in {string.Join(' ', made.Select(Q))}; do for i in 1 2 3 4 5; do docker volume rm -f \"$v\" > /dev/null 2>&1 && break; sleep 1; done; done", Stream.Null).ConfigureAwait(false); }
+            try { await copy.DownloadAsync($"# pdc-move undo\nfor v in {string.Join(' ', made.Select(Q))}; do [ \"$({ReadLabel} \"$v\" 2>/dev/null)\" = {import} ] || continue; for i in 1 2 3 4 5; do docker volume rm -f \"$v\" > /dev/null 2>&1 && break; sleep 1; done; done", Stream.Null).ConfigureAwait(false); }
             catch (IOException) { /* not reachable any more */ }
             throw;
         }

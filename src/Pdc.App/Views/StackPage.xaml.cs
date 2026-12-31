@@ -329,14 +329,15 @@ public sealed partial class StackPage : Page
         _shell.Host.Content = Stacked(14, Stacked(5, Ui.Label("What to call the stack", 12), _nameBox), _editor.View);
     }
 
-    private async Task DeployAsync(StackDraft d)
+    /// <param name="setEnvAside">You've said what to do about the .env an earlier stack left behind.</param>
+    private async Task DeployAsync(StackDraft d, bool setEnvAside = false)
     {
         _editor?.Settle();
         if (d.Broken is not null) return;
         var fresh = d.Hash is null;
         if (fresh && !DockerStacks.IsName(d.Name)) { _nameBox?.Focus(FocusState.Programmatic); throw new InvalidOperationException("Give the stack a name, with small letters, numbers, - and _."); }
         if (fresh && Docker.AllStacks.Any(x => x.Name == d.Name)) throw new InvalidOperationException($"There's already a stack called {d.Name}.");
-        if (d.Replaces is { } old && !await Dialogs.ConfirmAsync(XamlRoot, $"Swap {old} for this stack?", $"PDC stops {old}, starts the stack in its place, then deletes the old container. If the stack doesn't start, {old} is put back. Volumes and folders are kept, but anything else it saved inside itself is lost.", "Swap it")) return;
+        if (d.Replaces is { } old && !setEnvAside && !await Dialogs.ConfirmAsync(XamlRoot, $"Swap {old} for this stack?", $"PDC stops {old}, starts the stack in its place, then deletes the old container. If the stack doesn't start, {old} is put back. Volumes and folders are kept, but anything else it saved inside itself is lost.", "Swap it")) return;
 
         var s = fresh ? new DockerStack(d.Name, $"{DockerStacks.Root}/{d.Name}", "compose.yaml", []) : Current ?? throw new InvalidOperationException("The stack isn't there any more.");
         var (compose, env) = (d.Files.Compose.Text, d.Files.Env.Text);
@@ -344,7 +345,7 @@ public sealed partial class StackPage : Page
         d.Failure = null;
         try
         {
-            await WithOutputAsync(XamlRoot, $"Deploying {s.Name}", line => Docker.WithStackAsync(s.Name, "deploy", x => x.DeployAsync(s, compose, env, d.Hash, l => { if (l == "Saved.") saved = true; line(l); }, d.Replaces)));
+            await WithOutputAsync(XamlRoot, $"Deploying {s.Name}", line => Docker.WithStackAsync(s.Name, "deploy", x => x.DeployAsync(s, compose, env, d.Hash, l => { if (l == "Saved.") saved = true; line(l); }, d.Replaces, setEnvAside: setEnvAside)));
             saved = true;
             d.Replaces = null;
             d.Missed = [];
@@ -352,7 +353,7 @@ public sealed partial class StackPage : Page
         }
         catch (StackChangedException)
         {
-            var dlg = Dialogs.Create(XamlRoot, "The file changed on the Docker machine", new TextBlock { Text = "Something else changed it since you opened it here. Open that version and lose your changes, or save yours over it?", TextWrapping = TextWrapping.Wrap }, "Open that version");
+            var dlg = Dialogs.Create(XamlRoot, "The files changed on the Docker machine", new TextBlock { Text = "Something else changed the compose file or .env since you opened them here. Open that version and lose your changes, or save yours over it?", TextWrapping = TextWrapping.Wrap }, "Open that version");
             dlg.SecondaryButtonText = "Save mine over it";
             dlg.DefaultButton = ContentDialogButton.Close;
             var pick = await dlg.ShowAsync();
@@ -364,10 +365,24 @@ public sealed partial class StackPage : Page
             Update();
             return;
         }
+        catch (EnvKeptException)
+        {
+            var dlg = Dialogs.Create(XamlRoot, "An earlier stack left its .env here", new TextBlock { Text = $"A stack called {s.Name} was removed and its data kept. Its .env was kept too, because it usually has the passwords that data needs, and yours is different. Use the old values where both have one, or only yours? The old file stays on the machine as .env.old.", TextWrapping = TextWrapping.Wrap }, "Use the old values");
+            dlg.SecondaryButtonText = "Use mine";
+            var pick = await dlg.ShowAsync();
+            if (pick == ContentDialogResult.None) return;
+            if (pick == ContentDialogResult.Primary)
+            {
+                d.Files = d.Files with { Env = d.Files.Env.Merge(new EnvFile(await Docker.Stacks!.KeptEnvAsync(s.Name))) };
+                _editor = null; // drawn again, with those values in it
+            }
+            await DeployAsync(d, setEnvAside: true);
+            return;
+        }
         catch (Exception ex) { d.Failure = ex.Message; }
 
         // Saved even if it then didn't start: from here on it's a stack with a file like any other.
-        if (saved) (d.Hash, d.SavedCompose, d.SavedEnv) = (DockerStacks.Hash(compose), compose, env);
+        if (saved) (d.Hash, d.SavedCompose, d.SavedEnv) = (DockerStacks.Hash(compose, env), compose, env);
         if (fresh && saved)
         {
             Docker.Drafts.Remove("");

@@ -297,14 +297,6 @@ internal sealed partial class StackEditor
 
     private static StackPanel Field(string label, UIElement input, TextBlock error) => Stacked(5, Ui.Label(label, 12), input, error);
 
-    private static TextBox Box(string text, string hint, Action<string> changed)
-    {
-        var b = new TextBox { Text = text, PlaceholderText = hint, PlaceholderForeground = Ui.Brush("PdcTextTertiaryBrush"), CornerRadius = new CornerRadius(6), IsSpellCheckEnabled = false };
-        var was = text;
-        b.TextChanged += (_, _) => { if (b.Text != was) changed(was = b.Text); };
-        return b;
-    }
-
     private void Form()
     {
         _wrong.Clear();
@@ -429,17 +421,11 @@ internal sealed partial class StackEditor
                 if (Try(set(index, a, b), err1) && index < 0) index = count++;
             }
             var first = Box(a, hintA, v => { a = v; Apply(); });
-            FrameworkElement second;
-            if (settings && StackFiles.IsSecret(a) && !fixedRow)
-            {
-                var p = new PasswordBox { Password = b, CornerRadius = new CornerRadius(6), PasswordRevealMode = PasswordRevealMode.Peek };
-                p.PasswordChanged += (_, _) => { if (p.Password != b) { b = p.Password; Apply(); } };
-                second = p;
-            }
-            else second = Box(b, hintB, v => { b = v; Apply(); });
+            void Typed(string v) { b = v; Apply(); }
+            Control second = settings && StackFiles.IsSecret(a) && !fixedRow ? SecretBox(b, Typed) : Box(b, hintB, Typed);
             // A name that has become a password's: hide what's typed after it.
             if (settings) first.LostFocus += (_, _) => { if (index >= 0 && _wrong.Count == 0 && StackFiles.IsSecret(a) != StackFiles.IsSecret(secretBefore)) Form(); };
-            if (fixedRow) { first.IsEnabled = false; ((Control)second).IsEnabled = false; }
+            if (fixedRow) { first.IsEnabled = false; second.IsEnabled = false; }
             var x = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 7, 8, 7), IsEnabled = !locked };
             ToolTipService.SetToolTip(x, "Remove");
             Grid? line = null;

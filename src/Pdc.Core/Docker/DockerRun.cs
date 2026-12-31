@@ -125,7 +125,8 @@ public static partial class DockerRun
 
     private static (string Key, string Value)? Mount(string v)
     {
-        var o = v.Split(',').Select(x => x.Split('=', 2)).ToDictionary(x => x[0].Trim(), x => x.Length > 1 ? x[1] : "true");
+        // The last one counts when something is there twice, as it does for Docker.
+        var o = v.Split(',').Where(x => x.Trim().Length > 0).Select(x => x.Split('=', 2)).GroupBy(x => x[0].Trim()).ToDictionary(g => g.Key, g => g.Last() is [_, var y] ? y : "true");
         string Get(params string[] n) => n.Select(o.GetValueOrDefault).FirstOrDefault(x => x is not null) ?? "";
         var (type, src, dst) = (o.GetValueOrDefault("type", "volume"), Get("source", "src"), Get("target", "destination", "dst"));
         if (dst.Length == 0 || o.Keys.Except(["type", "source", "src", "target", "destination", "dst", "readonly", "ro"]).Any()) return null;

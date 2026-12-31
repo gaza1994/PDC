@@ -35,17 +35,35 @@ public static class Dialogs
             XamlRoot = root, Title = title, Content = panel, CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.None, RequestedTheme = ElementTheme.Dark,
         };
-        var showTask = dlg.ShowAsync().AsTask();
-        if (await Task.WhenAny(workTask, showTask) == showTask)
+        if (await BesideAsync(dlg, workTask) is not null)
         {
             // Cancelled: stop the check and quietly let it wind down.
             cts.Cancel();
             _ = workTask.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
             return (false, default);
         }
-        dlg.Hide();
-        await showTask;
         return (true, await workTask);
+    }
+
+    /// <summary>
+    /// Shows a box while a job runs. Returns the button that closed it, or null once the job is done. Only one
+    /// box can be open at a time: if another one is, this waits for the job without its box.
+    /// </summary>
+    public static async Task<ContentDialogResult?> BesideAsync(ContentDialog dlg, Task job)
+    {
+        try
+        {
+            var shown = dlg.ShowAsync().AsTask();
+            if (await Task.WhenAny(job, shown) != job) return await shown;
+            dlg.Hide();
+            await shown;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"The box \"{dlg.Title}\" couldn't open: {ex.Message}");
+            await Task.WhenAny(job);
+        }
+        return null;
     }
 
     /// <summary>
@@ -62,12 +80,7 @@ public static class Dialogs
             XamlRoot = root, Title = title, Content = panel, CloseButtonText = "Hide",
             DefaultButton = ContentDialogButton.None, RequestedTheme = ElementTheme.Dark,
         };
-        var showTask = dlg.ShowAsync().AsTask();
-        if (await Task.WhenAny(work, showTask) == work)
-        {
-            dlg.Hide();
-            await showTask;
-        }
+        await BesideAsync(dlg, work);
         return await work;
     }
 

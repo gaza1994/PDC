@@ -181,10 +181,15 @@ public static class DockerScripts
     /// <summary>Takes PDC's key and folder away again, leaving everything else.</summary>
     public static string LeaveScript(string publicKey) => $$"""
         f=$HOME/.ssh/authorized_keys
-        t=$(mktemp) || exit 1
-        grep -vF '{{publicKey}}' "$f" > "$t"
-        # Written into the same file, so its owner and permissions stay.
-        cat "$t" > "$f"; rm -f "$t"
+        if [ -n '{{publicKey}}' ] && [ -e "$f" ]; then
+          # Next to the file, so there's sure to be room to write it back. 1 only means no other keys are left.
+          t=$(umask 077; mktemp "$f.XXXXXX") || exit 1
+          grep -vF '{{publicKey}}' "$f" > "$t"
+          if [ $? -gt 1 ]; then rm -f "$t"; echo "Its list of keys couldn't be read or copied, so it was left as it is."; exit 1; fi
+          # Written into the same file, so its owner and permissions stay.
+          if ! cat "$t" > "$f"; then echo "Its list of keys couldn't be saved. The whole list is in $t."; exit 1; fi
+          rm -f "$t"
+        fi
         rm -rf "$HOME/{{OwnFolder}}"
         """;
 

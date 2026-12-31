@@ -52,11 +52,18 @@ public static partial class Registries
         try { all = JsonNode.Parse(existing) as JsonObject ?? []; }
         catch (JsonException) { all = []; }
         // With a store, Docker looks for every account there and never at the ones below.
+        var store = all["credsStore"]?.ToString();
         all.Remove("credsStore");
         if (all["auths"] is not JsonObject auths) all["auths"] = auths = [];
+        // The machine's own accounts are still in that store, so it's named for each of them.
+        foreach (var had in auths.Where(a => !string.IsNullOrEmpty(store) && string.IsNullOrEmpty((a.Value as JsonObject)?["auth"]?.ToString())).Select(a => a.Key).ToList())
+        {
+            if (all["credHelpers"] is not JsonObject helpers) all["credHelpers"] = helpers = [];
+            if (!helpers.ContainsKey(had)) helpers[had] = store;
+        }
         foreach (var l in logins)
         {
-            (all["credHelpers"] as JsonObject)?.Remove(l.Host);
+            foreach (var n in new[] { l.Host, l.Server }) (all["credHelpers"] as JsonObject)?.Remove(n);
             auths[l.Server] = new JsonObject { ["auth"] = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{l.User}:{l.Token}")) };
         }
         return all.ToJsonString();

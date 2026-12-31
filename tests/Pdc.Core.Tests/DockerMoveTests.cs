@@ -105,10 +105,15 @@ public sealed class DockerMoveTests : IDisposable
         await StackPack.ExportAsync(new Copy(), Photos, new("", "", ""), Plan, true, true, At("p.zip"), _ => { }, Ct);
         var p = StackPack.Open(At("p.zip"));
         var undone = "";
-        var i = new Copy { Gives = s => undone = s, Takes = (s, _) => s.Contains("write-volume shared") ? new(3, "", "There's already a volume called shared.") : new(0, "", "") };
+        var written = "";
+        var i = new Copy { Gives = s => undone = s, Takes = (s, _) => (written += s).Length > 0 && s.Contains("write-volume shared") ? new(3, "", "There's already a volume called shared.") : new(0, "", "") };
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => StackPack.ImportAsync(i, p, "copy", _ => Task.CompletedTask, _ => { }, Ct));
         Assert.Contains("already a volume called shared", ex.Message);
         Assert.Contains("'copy_db'", undone);
+        // Only if it carries this import's mark, which is put on when it's made.
+        var mark = System.Text.RegularExpressions.Regex.Match(undone, "= ([0-9a-f]{32}) ] \\|\\| continue").Groups[1].Value;
+        Assert.Equal(32, mark.Length);
+        Assert.Contains($"--label pdc.import={mark} ", written);
         Assert.DoesNotContain("shared", undone);
 
         // Once the stack's files are saved, its data belongs to it.
@@ -176,6 +181,14 @@ public sealed class DockerMoveTests : IDisposable
         Assert.Equal("q", c["auths"]!["quay.io"]!["auth"]!.GetValue<string>());
         Assert.Equal("me:t:1", Encoding.UTF8.GetString(Convert.FromBase64String(c["auths"]!["https://index.docker.io/v1/"]!["auth"]!.GetValue<string>())));
         Assert.NotNull(JsonNode.Parse(Registries.Config("", [new("ghcr.io", "me", "t2")]))!["auths"]!["ghcr.io"]);
+    }
+
+    [Fact]
+    public void Keeps_accounts_in_the_machines_own_store()
+    {
+        var c = JsonNode.Parse(Registries.Config("""{"credsStore":"pass","auths":{"registry.example.com":{},"ghcr.io":{},"https://index.docker.io/v1/":{},"quay.io":{"auth":"q"}},"credHelpers":{"aws":"ecr"}}""", [new("ghcr.io", "me", "t"), new("docker.io", "me", "t")]))!;
+        Assert.Null(c["credsStore"]);
+        Assert.Equal("""{"aws":"ecr","registry.example.com":"pass"}""", c["credHelpers"]!.ToJsonString());
     }
 
     [Fact]

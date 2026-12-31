@@ -95,7 +95,8 @@ public sealed partial class DockerClient
     /// one is only deleted once the new one has started, and is started again if that fails.
     /// </summary>
     /// <param name="form">Null keeps everything, for a newer version of its image.</param>
-    public async Task ReplaceAsync(string id, ContainerForm? form, Action<string>? onLine = null, TimeSpan? watch = null, CancellationToken ct = default)
+    /// <returns>Null, or what's left to tidy up by hand although the change itself worked.</returns>
+    public async Task<string?> ReplaceAsync(string id, ContainerForm? form, Action<string>? onLine = null, TimeSpan? watch = null, CancellationToken ct = default)
     {
         var (c, image) = await InspectAsync(id, ct);
         form ??= ContainerForm.Read(c, image);
@@ -134,9 +135,47 @@ public sealed partial class DockerClient
             throw new InvalidOperationException($"{ex.Message}\n{name} is back as it was.");
         }
         onLine?.Invoke("Removing the old one");
-        await SendAsync(HttpMethod.Post, $"containers/{id}/rename?name={Uri.EscapeDataString($"{name}-old-{tag}")}", default);
-        await SendAsync(HttpMethod.Post, $"containers/{made}/rename?name={Uri.EscapeDataString(target)}", default);
-        await SendAsync(HttpMethod.Delete, $"containers/{id}?force=1", default);
+        // The new one is in place by now, so nothing below undoes that. It's tried again, and then explained.
+        var pause = (watch ?? TimeSpan.FromSeconds(4)) / 2;
+        var (oldName, newName) = (name, $"{name}-new-{tag}");
+        try
+        {
+            await AgainAsync(() => RenameAsync(id, $"{name}-old-{tag}"), pause);
+            oldName = $"{name}-old-{tag}";
+            await AgainAsync(() => RenameAsync(made, target), pause);
+            newName = target;
+            await AgainAsync(() => DeleteAsync(id), pause);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"The change worked, but PDC couldn't finish tidying up: {ex.Message}\nThe new container is called {newName}. The old one, called {oldName}, is still there{(ran ? ", stopped" : "")}. Delete the old one"
+                + (newName == target ? "." : $", then use Change… on the new one to call it {target}.");
+        }
+    }
+
+    private static async Task AgainAsync(Func<Task> step, TimeSpan pause)
+    {
+        for (var i = 1; ; i++)
+            try { await step(); return; }
+            // Docker said no, and would again. Anything else is the connection.
+            catch (Exception ex) when (ex is not InvalidOperationException && i < 3) { await Task.Delay(pause); }
+    }
+
+    /// <summary>Fine if it already has that name: the answer to an earlier try may have been lost.</summary>
+    private async Task RenameAsync(string id, string to)
+    {
+        try { await SendAsync(HttpMethod.Post, $"containers/{id}/rename?name={Uri.EscapeDataString(to)}", default); }
+        catch (InvalidOperationException) when (to.Length > 0)
+        {
+            if (JsonNode.Parse(await SendAsync(HttpMethod.Get, $"containers/{id}/json", default))?["Name"]?.GetValue<string>().TrimStart('/') != to) throw;
+        }
+    }
+
+    private async Task DeleteAsync(string id)
+    {
+        try { await SendAsync(HttpMethod.Delete, $"containers/{id}?force=1", default); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("no such container", StringComparison.OrdinalIgnoreCase)) { /* an earlier try did it */ }
     }
 
     private async Task StaysUpAsync(string id, TimeSpan watch)

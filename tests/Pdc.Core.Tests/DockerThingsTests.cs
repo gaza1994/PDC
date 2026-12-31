@@ -158,6 +158,29 @@ public class DockerThingsTests
         Assert.Equal(["POST containers/create?name=kuma-new", $"POST containers/{Id}/stop", "POST containers/made/start", $"POST containers/{Id}/rename?name=kuma-old", "POST containers/made/rename?name=kuma", $"DELETE containers/{Id}?force=1"], f.Done);
     }
 
+    [Fact]
+    public async Task A_swap_says_what_is_left_when_the_end_fails()
+    {
+        var tries = 0;
+        var f = new Fake(a => a.StartsWith("POST containers/made/rename", StringComparison.Ordinal) ? ++tries < 2 ? throw new HttpRequestException("cut off") : (409, """{"message":"name in use"}""") : null);
+        var left = await f.Client.ReplaceAsync(Id, null, watch: TimeSpan.Zero);
+        Assert.Equal(2, tries); // a dropped connection is worth another go, a refusal isn't
+        Assert.Matches("name in use\nThe new container is called kuma-new-[0-9a-f]{6}. The old one, called kuma-old-[0-9a-f]{6}, is still there, stopped", left);
+        Assert.DoesNotContain(f.Done, x => x.StartsWith("DELETE", StringComparison.Ordinal));
+
+        // The first answer was lost, though Docker had done it.
+        tries = 0;
+        f = new Fake(a => a switch
+        {
+            $"POST containers/{Id}/rename?name=kuma-old" => (204, ""),
+            "POST containers/made/rename?name=kuma" => ++tries < 2 ? throw new HttpRequestException("cut off") : (409, """{"message":"already has that name"}"""),
+            "GET containers/made/json" => (200, """{"Name":"/kuma","State":{"Running":true,"ExitCode":0},"Config":{"Tty":true}}"""),
+            _ when a.StartsWith("DELETE", StringComparison.Ordinal) => (404, """{"message":"No such container: x"}"""),
+            _ => null,
+        });
+        Assert.Null(await f.Client.ReplaceAsync(Id, null, watch: TimeSpan.Zero));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

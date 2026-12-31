@@ -36,13 +36,21 @@ public sealed partial class DockerClient(HttpClient http)
 {
     private async Task<string> SendAsync(HttpMethod method, string path, CancellationToken ct, System.Text.Json.Nodes.JsonNode? what = null, TimeSpan? patience = null, string? auth = null)
     {
+        var wait = patience ?? TimeSpan.FromSeconds(60);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(patience ?? TimeSpan.FromSeconds(60));
+        limit.CancelAfter(wait);
         using var req = new HttpRequestMessage(method, path);
         if (what is not null) req.Content = new StringContent(what.ToJsonString(), Encoding.UTF8, "application/json");
         if (auth is not null) req.Headers.Add("X-Registry-Auth", auth);
-        using var r = await http.SendAsync(req, limit.Token);
-        var body = await r.Content.ReadAsStringAsync(limit.Token);
+        HttpResponseMessage? r = null;
+        string body;
+        try
+        {
+            r = await http.SendAsync(req, limit.Token);
+            body = await r.Content.ReadAsStringAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested) { r?.Dispose(); throw new TimeoutException($"Docker didn't answer within {(wait.TotalMinutes > 1 ? $"{wait.TotalMinutes:0} minutes" : $"{wait.TotalSeconds:0} seconds")}."); }
+        using var _ = r;
         // 304: already in the state you asked for.
         if (r.IsSuccessStatusCode || r.StatusCode == HttpStatusCode.NotModified) return body;
         string? why = null;
@@ -96,7 +104,7 @@ public sealed partial class DockerClient(HttpClient http)
     /// <summary>How much each named volume holds. Docker measures them, so this can take a while.</summary>
     public async Task<IReadOnlyDictionary<string, long>> VolumeSizesAsync(CancellationToken ct = default)
     {
-        using var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, "system/df?type=volume", ct));
+        using var d = JsonDocument.Parse(await SendAsync(HttpMethod.Get, "system/df?type=volume", ct, patience: TimeSpan.FromMinutes(10)));
         var r = new Dictionary<string, long>();
         if (d.RootElement.TryGetProperty("Volumes", out var vs) && vs.ValueKind == JsonValueKind.Array)
             foreach (var v in vs.EnumerateArray())
@@ -104,8 +112,8 @@ public sealed partial class DockerClient(HttpClient http)
         return r;
     }
 
-    /// <summary>action: start, stop or restart.</summary>
-    public Task ActAsync(string id, string action, CancellationToken ct = default) => SendAsync(HttpMethod.Post, $"containers/{id}/{action}", ct);
+    /// <summary>action: start, stop or restart. Some containers take minutes to stop.</summary>
+    public Task ActAsync(string id, string action, CancellationToken ct = default) => SendAsync(HttpMethod.Post, $"containers/{id}/{action}", ct, patience: Long);
 
     /// <summary>Deletes a container. Its volumes are always kept.</summary>
     public Task RemoveAsync(string id, CancellationToken ct = default) => SendAsync(HttpMethod.Delete, $"containers/{id}?force=1", ct);

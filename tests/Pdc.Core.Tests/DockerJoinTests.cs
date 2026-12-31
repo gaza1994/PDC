@@ -91,13 +91,25 @@ public class DockerJoinTests
     }
 
     [Fact]
-    public async Task A_private_image_is_skipped_but_a_limit_stops_the_check()
+    public async Task A_private_image_is_skipped_but_a_limit_stops_that_registry()
     {
-        var images = new[] { Image("a:1", "1", "x"), Image("b:1", "1", "x"), Image("c:1", "1", "x") };
+        var images = new[] { Image("a:1", "1", "x"), Image("b:1", "1", "x"), Image("c:1", "1", "x"), Image("ghcr.io/me/d:1", "1", "x"), Image("nas:5000/e:1", "1", "x"), Image("nas:5000/f:1", "1", "x"), Image("quay.io/g:1", "1", "x") };
+        var asked = new List<string>();
         var checks = new Dictionary<string, ImageCheck>();
-        var why = await ImageUpdates.CheckAsync(images, checks, false, Now, r => throw new InvalidOperationException(r == "a:1" ? "denied: requested access to the resource is denied" : "toomanyrequests: You have reached your unauthenticated pull rate limit"));
-        Assert.StartsWith("toomanyrequests", why);
-        Assert.Equal(["a:1"], checks.Keys);
+        var why = await ImageUpdates.CheckAsync(images, checks, false, Now, r =>
+        {
+            asked.Add(r);
+            return r[0] switch
+            {
+                'a' => throw new InvalidOperationException("denied: requested access to the resource is denied"),
+                'b' => throw new InvalidOperationException("toomanyrequests: You have reached your unauthenticated pull rate limit"),
+                'n' => throw new TimeoutException("no answer"),
+                _ => Task.FromResult("y"),
+            };
+        });
+        Assert.Equal("docker.io: toomanyrequests: You have reached your unauthenticated pull rate limit\nnas:5000: no answer", why);
+        Assert.Equal(["a:1", "b:1", "ghcr.io/me/d:1", "nas:5000/e:1", "quay.io/g:1"], asked);
+        Assert.Equal(["a:1", "ghcr.io/me/d:1", "quay.io/g:1"], checks.Keys);
         Assert.Equal("", checks["a:1"].Digest);
     }
 

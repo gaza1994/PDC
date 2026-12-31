@@ -108,12 +108,12 @@ internal sealed partial class StackEditor
         }
 
         var first = Box(name, "e.g. DB_PASSWORD", Named);
-        FrameworkElement Second()
+        var hidden = false;
+        Control Second()
         {
-            if (!StackFiles.IsSecret(saved)) return Box(value, "value", v => { value = v; if (saved.Length > 0) SetEnv(_d.Files.Env.Set(saved, v)); });
-            var p = new PasswordBox { Password = value, CornerRadius = new CornerRadius(6), PasswordRevealMode = PasswordRevealMode.Peek };
-            p.PasswordChanged += (_, _) => { if (p.Password != value) { value = p.Password; SetEnv(_d.Files.Env.Set(saved, value)); } };
-            return p;
+            void Typed(string v) { value = v; if (saved.Length > 0) SetEnv(_d.Files.Env.Set(saved, v)); }
+            hidden = StackFiles.IsSecret(saved);
+            return hidden ? SecretBox(value, Typed) : Box(value, "value", Typed);
         }
         var remove = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 7, 8, 7) };
         ToolTipService.SetToolTip(remove, "Remove");
@@ -128,7 +128,7 @@ internal sealed partial class StackEditor
         // A name that has become a password's: hide what's typed next to it.
         first.LostFocus += (_, _) =>
         {
-            if (StackFiles.IsSecret(saved) == line.Children.OfType<PasswordBox>().Any()) return;
+            if (StackFiles.IsSecret(saved) == hidden) return;
             line.Children.RemoveAt(1);
             var s = Second();
             Grid.SetColumn(s, 1);

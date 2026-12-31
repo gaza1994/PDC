@@ -302,9 +302,21 @@ public sealed partial class LoginPage : Page
         return null;
     }
 
-    private void Delete_Click(object sender, RoutedEventArgs e)
+    private async void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (_editing is null) return;
+        // Their keys sign in as root, so they don't stay behind where nothing could reach them.
+        var docker = _state.Settings.DockerMachines.Where(m => m.ProfileId == _editing.Id).ToList();
+        if (docker.Count > 0)
+        {
+            var it = docker.Count == 1 ? "it" : "them";
+            if (!await Services.Dialogs.ConfirmAsync(XamlRoot, "Forget this connection?", $"PDC also forgets {string.Join(" and ", docker.Select(m => m.Name))}, the Docker machine{(docker.Count == 1 ? "" : "s")} it manages there, and deletes the key it signs in to {it} with. Nothing on {it} changes. To manage {it} again, connect to the host and add {it} on the Docker page.", "Forget", destructive: true) || _editing is null) return;
+            foreach (var m in docker)
+            {
+                CredentialStore.Delete(Pdc.Core.Docker.DockerSsh.KeyTarget(m));
+                _state.Settings.DockerMachines.Remove(m);
+            }
+        }
         CredentialStore.Delete(CredentialStore.TargetFor(_editing.Id, "secret"));
         _state.Settings.Profiles.Remove(_editing);
         _state.SaveSettings();

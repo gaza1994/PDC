@@ -64,9 +64,7 @@ public static class DockerMoves
         var job = Task.Run(() => work(p => now = p, cancel.Token));
         try
         {
-            var shown = dlg.ShowAsync().AsTask();
-            if (await Task.WhenAny(job, shown) == job) { dlg.Hide(); await shown; }
-            else if (await shown != ContentDialogResult.Primary) cancel.Cancel();
+            if (await Dialogs.BesideAsync(dlg, job) is { } pressed && pressed != ContentDialogResult.Primary) cancel.Cancel();
             await job;
             return true;
         }
@@ -78,18 +76,22 @@ public static class DockerMoves
 
     public static async Task ExportStackAsync(XamlRoot root, DockerService docker, DockerStack s)
     {
-        var (ok, found) = await Dialogs.WhileCheckingAsync(root, $"Export {s.Name}", "Finding out what it uses…", async _ =>
+        var (ok, found) = await Dialogs.WhileCheckingAsync(root, $"Export {s.Name}", "Finding out what it uses…", async stop =>
         {
-            var sizes = await docker.VolumeSizesAsync();
-            return (Plan: await docker.PlanExportAsync(s, sizes), Files: await docker.Stacks!.ReadAsync(s));
+            // Only for show, and measuring a lot of data takes minutes.
+            var measuring = docker.VolumeSizesAsync();
+            IReadOnlyDictionary<string, long>? sizes = null;
+            if (await Task.WhenAny(measuring, Task.Delay(15000, stop)) == measuring && measuring.IsCompletedSuccessfully) sizes = await measuring;
+            else _ = measuring.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            return (Plan: await docker.PlanExportAsync(s, sizes ?? new Dictionary<string, long>()), Files: await docker.Stacks!.ReadAsync(s), Measured: sizes is not null);
         });
         if (!ok) return;
-        var (plan, files) = found;
+        var (plan, files, measured) = found;
 
         var body = new StackPanel { Spacing = 12, Width = 500 };
         body.Children.Add(Wrapped($"Saves {s.Name} to one file on this PC: its compose file"
             + (plan.Images.Count > 0 ? $" and {Count(plan.Images.Count, "image")} (about {Fmt.Bytes(plan.Images.DistinctBy(i => i.Id).Sum(i => i.Size))})" : "") + ". Import it on any Docker machine in PDC."));
-        var data = new CheckBox { Content = $"Include its data ({Fmt.Bytes(plan.Volumes.Sum(v => v.Size))})" };
+        var data = new CheckBox { Content = "Include its data" + (measured ? $" ({Fmt.Bytes(plan.Volumes.Sum(v => v.Size))})" : ", which may be a lot") };
         if (plan.Volumes.Count > 0)
             body.Children.Add(Explained(data, $"{string.Join(", ", plan.Volumes.Select(v => v.Name))}. "
                 + (s.Running > 0 ? "The stack stops while this is copied, then starts again." : "") + " Without it, the copy starts empty."));

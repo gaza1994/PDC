@@ -7,18 +7,57 @@ public sealed partial class EnvFile(string text)
 {
     [GeneratedRegex(@"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")] private static partial Regex Line();
 
+    [GeneratedRegex(@"\A\s*(?:'[^']*'|""(?:[^""\\]|\\.)*"")", RegexOptions.Singleline)] private static partial Regex Quoted();
+
     public string Text { get; } = text.ReplaceLineEndings("\n");
 
-    public string? Get(string name) => Text.Split('\n').Select(l => Line().Match(l)).Where(m => m.Success && m.Groups[1].Value == name).Select(m => Unquote(m.Groups[2].Value)).LastOrDefault();
+    /// <summary>One value: the lines it's on, where its name starts in the first of them, and what's after the = sign.</summary>
+    private sealed record Entry(int At, int Lines, string Name, int NameAt, string Raw);
+
+    private List<Entry>? _entries;
+    private List<Entry> Entries => _entries ??= Read(Text.Split('\n'));
+
+    private static List<Entry> Read(string[] lines)
+    {
+        var list = new List<Entry>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (Line().Match(lines[i]) is not { Success: true } m) continue;
+            var (raw, count) = (m.Groups[2].Value, 1);
+            // A value in quotes goes on until they're closed. If they never are, it's just this line.
+            if (raw.TrimStart() is ['\'' or '"', ..] && !Quoted().IsMatch(raw) && Quoted().Match(string.Join('\n', lines.Skip(i + 1).Prepend(raw))) is { Success: true } q)
+            {
+                count += q.Value.Count(c => c == '\n');
+                raw = q.Value;
+            }
+            list.Add(new(i, count, m.Groups[1].Value, m.Groups[1].Index, raw));
+            i += count - 1;
+        }
+        return list;
+    }
+
+    /// <summary>The file with some values' lines replaced, or left out where that gives null.</summary>
+    private EnvFile With(Func<Entry, bool> which, Func<Entry, string[], string?> now)
+    {
+        var lines = Text.Split('\n').ToList();
+        foreach (var e in Entries.Where(which).Reverse())
+        {
+            var had = lines.GetRange(e.At, e.Lines).ToArray();
+            lines.RemoveRange(e.At, e.Lines);
+            if (now(e, had) is { } line) lines.Insert(e.At, line);
+        }
+        return new(string.Join('\n', lines));
+    }
+
+    public string? Get(string name) => Entries.LastOrDefault(e => e.Name == name) is { } e ? Unquote(e.Raw) : null;
 
     public static bool IsName(string name) => Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$");
 
     /// <summary>Every value, in the file's order. For a name that's there twice, the one that counts.</summary>
     public IReadOnlyList<(string Name, string Value)> Values =>
-        Text.Split('\n').Select(l => Line().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct().Select(n => (n, Get(n)!)).ToList();
+        Entries.Select(e => e.Name).Distinct().Select(n => (n, Get(n)!)).ToList();
 
-    public EnvFile Rename(string name, string to) => new(string.Join('\n', Text.Split('\n').Select(l =>
-        Line().Match(l) is { Success: true } m && m.Groups[1].Value == name ? l[..m.Groups[1].Index] + to + l[(m.Groups[1].Index + name.Length)..] : l)));
+    public EnvFile Rename(string name, string to) => With(e => e.Name == name, (e, had) => string.Join('\n', had) is var l ? l[..e.NameAt] + to + l[(e.NameAt + name.Length)..] : null);
 
     /// <summary>Adds another file's values to this one. Names that are in both take the new value.</summary>
     public EnvFile Merge(EnvFile other)
@@ -31,21 +70,29 @@ public sealed partial class EnvFile(string text)
 
     public EnvFile Set(string name, string value)
     {
-        var lines = Text.Split('\n').ToList();
-        var at = lines.FindLastIndex(l => Line().Match(l) is { Success: true } m && m.Groups[1].Value == name);
         var line = $"{name}={Quote(value)}";
-        if (at >= 0) { lines[at] = line; return new(string.Join('\n', lines)); }
+        if (Entries.LastOrDefault(e => e.Name == name) is { } last) return With(e => e == last, (_, _) => line);
         var t = Text.TrimEnd('\n');
         return new((t.Length > 0 ? t + "\n" : "") + line + "\n");
     }
 
-    public EnvFile Remove(string name) => new(string.Join('\n', Text.Split('\n').Where(l => !(Line().Match(l) is { Success: true } m && m.Groups[1].Value == name))));
+    public EnvFile Remove(string name) => With(e => e.Name == name, (_, _) => null);
+
+    /// <summary>A name for a container's password: its own, unless that already holds another one.</summary>
+    public string NameFor(string service, string name, string value)
+    {
+        bool Free(string n) => Get(n) is not { } has || has == value;
+        var plain = Regex.Replace(name, @"\W", "_");
+        if (Free(plain)) return plain;
+        var longer = Regex.Replace($"{service}_{name}", @"\W", "_").ToUpperInvariant();
+        for (var i = 1; ; i++) if ((i == 1 ? longer : $"{longer}_{i}") is var n && Free(n)) return n;
+    }
 
     private static string Unquote(string v)
     {
         v = v.Trim();
         if (v.Length >= 2 && v[0] == '\'' && v.IndexOf('\'', 1) is > 0 and var s) return v[1..s];
-        if (v.Length >= 2 && v[0] == '"' && Regex.Match(v, "^\"((?:[^\"\\\\]|\\\\.)*)\"") is { Success: true } q)
+        if (v.Length >= 2 && v[0] == '"' && Regex.Match(v, "^\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Singleline) is { Success: true } q)
             return Regex.Replace(q.Groups[1].Value, @"\\(.)", m => m.Groups[1].Value switch { "n" => "\n", "t" => "\t", var c => c });
         return Regex.Replace(v, @"\s+#.*$", "");
     }
@@ -85,9 +132,7 @@ public sealed partial record StackFiles(ComposeFile Compose, EnvFile Env)
             return new(Compose.SetSetting(service, index, name, was), Env.Set(key, value));
         if (IsSecret(name) && value.Length > 0 && !value.Contains("${"))
         {
-            var n = Regex.Replace(name, @"\W", "_");
-            // The same name may already hold another container's password.
-            if (Env.Get(n) is { } other && other != value) n = Regex.Replace($"{service}_{name}", @"\W", "_").ToUpperInvariant();
+            var n = Env.NameFor(service, name, value);
             return new(Compose.SetSetting(service, index, name, $"${{{n}}}"), Env.Set(n, value));
         }
         return this with { Compose = Compose.SetSetting(service, index, name, value) };
@@ -129,9 +174,8 @@ public sealed partial record StackFiles(ComposeFile Compose, EnvFile Env)
                 for (var i = 0; i < l.Count; i++)
                 {
                     if (!IsSecret(l[i].Name) || l[i].Value.Length == 0 || l[i].Value.Contains("${")) continue;
-                    var n = Regex.Replace(l[i].Name, @"\W", "_");
                     var plain = l[i].Value.Replace("$$", "$");
-                    if (env.Get(n) is { } other && other != plain) n = Regex.Replace($"{d.Name}_{l[i].Name}", @"\W", "_").ToUpperInvariant();
+                    var n = env.NameFor(d.Name, l[i].Name, plain);
                     env = env.Set(n, plain);
                     l[i] = (l[i].Name, $"${{{n}}}");
                 }

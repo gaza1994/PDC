@@ -168,7 +168,7 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
             if (Machine != m) { s.Dispose(); return; } // signed out meanwhile
             s.FiguresChanged += () => _ui.TryEnqueue(() => Pdc.App.Views.DockerUi.Safely(() => { if (Session == s) { Remember(s); Figures?.Invoke(); } }));
             Session = s;
-            ConnectError = null;
+            (ConnectError, MaybeNotOurs) = (null, false);
             Stacks = new DockerStacks(Registries.SignedIn(s.Ssh.RunAsync, Logins));
             Jobs = new DockerJobs(Registries.SignedIn(s.Ssh.RunAsync, Logins));
             if (_looking > 0) s.StartWatching();
@@ -191,6 +191,25 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
         finally { Connecting = false; Raise(); }
         // Another machine was chosen while this one was connecting.
         if (Machine is { Ready: true } now && now != m) await ConnectAsync();
+    }
+
+    /// <summary>
+    /// The VM with this machine's number doesn't have PDC's line in its notes. Proxmox gives the number
+    /// of a deleted VM to the next one, so it may be something else altogether.
+    /// </summary>
+    public bool MaybeNotOurs { get; private set; }
+
+    public async Task CheckIsOursAsync()
+    {
+        if (Machine is not { Added: false, Ready: true } m || Vm is not { } vm || state.Client is not { } c) return;
+        try
+        {
+            var other = (await c.GetConfigAsync(vm)).GetValueOrDefault("description")?.Contains(m.Note, StringComparison.Ordinal) != true;
+            if (Machine != m || Session is not null || other == MaybeNotOurs) return;
+            MaybeNotOurs = other;
+            Raise();
+        }
+        catch (Exception ex) { Log.Write($"Docker: reading the VM's notes failed: {ex.Message}"); }
     }
 
     private async Task<string?> FindAddressAsync(CancellationToken ct)
@@ -232,7 +251,7 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
         StopSetup();
         _keepUp?.Stop();
         _keepUp = null;
-        (_diskPercent, ImageCheckProblem) = (0, null);
+        (_diskPercent, ImageCheckProblem, MaybeNotOurs) = (0, null, false);
         Session?.Dispose();
         Session = null;
         ConnectError = null;
@@ -362,29 +381,33 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
     }
 
     /// <summary>Swaps a container that isn't in a stack for one with these settings.</summary>
-    public async Task ReplaceAsync(DockerContainer c, ContainerForm form, Action<string> say)
+    /// <returns>Null, or what's left to tidy up by hand.</returns>
+    public async Task<string?> ReplaceAsync(DockerContainer c, ContainerForm form, Action<string> say)
     {
         if (Jobs is not { } jobs || !Busy.TryAdd(c.Id, "changing…")) throw new InvalidOperationException($"{c.Name} is busy. Try again in a moment.");
         Raise();
+        string? left = null;
         try
         {
             await ChangeAsync(async client =>
             {
                 await jobs.PullAsync(form.Image, missing: true, say);
-                await client.ReplaceAsync(c.Id, form, say);
+                left = await client.ReplaceAsync(c.Id, form, say);
             });
+            return left;
         }
         finally { Busy.Remove(c.Id); Raise(); }
     }
 
     /// <summary>
     /// Fetches the newest version of an image, then moves whatever uses it over. Returns what happened.
+    /// One that can't be moved doesn't stop the others; it's in the error this ends with.
     /// </summary>
     /// <param name="only">Move just this container.</param>
     public async Task<string> UpdateImageAsync(string image, DockerContainer? only, Action<string> say)
     {
         if (Jobs is not { } jobs) throw new InvalidOperationException("Not connected to the Docker machine.");
-        var (moved, left) = (new List<string>(), new List<string>());
+        var (moved, left, wrong) = (new List<string>(), new List<string>(), new List<string>());
         await ChangeAsync(async client =>
         {
             // Listed first: afterwards Docker only gives an id for a container on the older version.
@@ -398,28 +421,40 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
             {
                 if (!Busy.TryAdd(c.Id, "updating…")) { left.Add(c.Name); continue; }
                 Raise();
-                try { say($"Updating {c.Name}"); await client.ReplaceAsync(c.Id, null, say); moved.Add(c.Name); }
+                try
+                {
+                    say($"Updating {c.Name}");
+                    var tidy = await client.ReplaceAsync(c.Id, null, say);
+                    moved.Add(c.Name);
+                    if (tidy is not null) wrong.Add($"{c.Name}: {tidy}");
+                }
+                catch (Exception ex) { wrong.Add($"{c.Name} wasn't updated: {ex.Message}"); }
                 finally { Busy.Remove(c.Id); Raise(); }
             }
             foreach (var g in behind.Where(c => c.Stack.Length > 0).GroupBy(c => c.Stack))
             {
                 // A stopped stack picks it up when it's next started.
-                if (AllStacks.FirstOrDefault(s => s.Name == g.Key) is not { } s || s.File.Length == 0 || s.Running == 0) { left.Add(g.Key); continue; }
+                if (AllStacks.FirstOrDefault(s => s.Name == g.Key) is not { } s || s.File.Length == 0 || s.Running == 0 || Busy.ContainsKey("stack:" + g.Key)) { left.Add(g.Key); continue; }
                 say($"Updating the stack {g.Key}");
-                var ran = false;
-                await WithStackAsync(g.Key, "update", async x => { ran = true; await x.ActAsync(s, "start", say); });
-                (ran ? moved : left).Add(g.Key);
+                try { await WithStackAsync(g.Key, "update", x => x.ActAsync(s, "start", say)); moved.Add(g.Key); }
+                catch (Exception ex) { wrong.Add($"The stack {g.Key} wasn't updated: {ex.Message}"); }
             }
         });
-        return moved.Count + left.Count == 0 ? "It's already the newest."
+        var said = moved.Count + left.Count + wrong.Count == 0 ? "It's already the newest."
             : (moved.Count > 0 ? $"Updated {string.Join(", ", moved)}." : "The newer version is here.") + (left.Count > 0 ? $" Not using it yet: {string.Join(", ", left)}." : "");
+        return wrong.Count == 0 ? said : throw new InvalidOperationException($"{said}\n{string.Join("\n", wrong)}");
     }
 
+    private (DockerSession For, Task<IReadOnlyDictionary<string, long>> Task)? _sizing;
+
+    /// <summary>Can take minutes on a full machine, so everyone who asks meanwhile waits for the same answer.</summary>
     public async Task<IReadOnlyDictionary<string, long>> VolumeSizesAsync()
     {
         if (_sizes is { } had && DateTime.Now - had.At < TimeSpan.FromMinutes(2)) return had.Sizes;
-        var r = await Session!.Client.VolumeSizesAsync();
-        _sizes = (DateTime.Now, r);
+        if (Session is not { } s) throw new InvalidOperationException("Not connected to the Docker machine.");
+        if (_sizing is not { } now || now.For != s || now.Task.IsCompleted) _sizing = now = (s, s.Client.VolumeSizesAsync());
+        var r = await now.Task;
+        if (Session == s) _sizes = (DateTime.Now, r);
         return r;
     }
 
@@ -442,7 +477,9 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
     /// <summary>Runs something on a stack, marking it busy. Errors reach the caller.</summary>
     public async Task WithStackAsync(string name, string action, Func<DockerStacks, Task> work)
     {
-        if (Stacks is not { } s || !Busy.TryAdd("stack:" + name, Doing(action))) return;
+        if (Stacks is not { } s) throw new InvalidOperationException("Not connected to the Docker machine.");
+        // Never skipped quietly: the caller would think it was done.
+        if (!Busy.TryAdd("stack:" + name, Doing(action))) throw new InvalidOperationException($"Something else is still being done to {name}, so nothing was changed. Try again when that has finished.");
         Raise();
         try { await work(s); }
         finally
@@ -528,6 +565,8 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
         if (Session is not { } s || Vm is not { } vm || Room is not { } had || state.Client is not { } c) throw new InvalidOperationException("Not connected to the Docker machine.");
         var done = new List<string>();
         var restart = memoryGb < had.MemoryGb || cores < had.Cores;
+        // A restart would cut it off, and could leave a stack that was stopped for copying switched off.
+        if (restart && Busy.Count > 0) throw new InvalidOperationException("Making it smaller restarts the machine, and something is still running on it, like an export or a deploy. Let that finish first.");
 
         if (diskGb > had.DiskGb)
         {
@@ -555,6 +594,7 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
 
         if (restart)
         {
+            if (Busy.Count > 0) throw new InvalidOperationException("The new size is saved, but something was started on the machine meanwhile, so it wasn't restarted. Restart the VM when that has finished.");
             if (!await state.RunTaskAsync($"Restart {vm.DisplayName}", x => x.GuestActionAsync(vm, "reboot")))
                 throw new InvalidOperationException("The new size is saved, but the restart didn't work. Restart the VM to use it.");
             Session?.Dispose();

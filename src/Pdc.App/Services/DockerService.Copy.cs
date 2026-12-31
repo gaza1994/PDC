@@ -6,6 +6,9 @@ namespace Pdc.App.Services;
 /// <summary>Moving stacks and images in and out as files, and the accounts used for private images.</summary>
 public sealed partial class DockerService
 {
+    /// <summary>Whose marks are in <see cref="Busy"/>, as signing out clears them and another copy may have begun since.</summary>
+    private object? _copying;
+
     /// <summary>One copy at a time, and no switching machines during it.</summary>
     /// <param name="stack">A stack that's part of it, so nothing else is done to it meanwhile.</param>
     public async Task CopyAsync(string? stack, Func<DockerSession, IDockerCopy, Task> work)
@@ -14,11 +17,13 @@ public sealed partial class DockerService
         if (!Busy.TryAdd("copy", "copying…")) throw new InvalidOperationException("Another export or import is still running.");
         var key = "stack:" + stack;
         if (stack is not null && !Busy.TryAdd(key, "copying…")) { Busy.Remove("copy"); throw new InvalidOperationException($"{stack} is busy. Try again in a moment."); }
+        var mine = _copying = new object();
         Raise();
         try { await work(s, new DockerCopy(s.Ssh)); }
         finally
         {
-            if (Session == s)
+            // Also when the connection dropped, which gives the machine a new session.
+            if (_copying == mine)
             {
                 Busy.Remove("copy");
                 if (stack is not null) Busy.Remove(key);

@@ -15,7 +15,7 @@ public sealed record DockerStack(string Name, string Folder, string File, IReadO
     public string NameOf(DockerContainer c) => c.Service.Length == 0 || Containers.Count(x => x.Service == c.Service) > 1 ? c.Name : c.Service;
 }
 
-/// <summary>A stack's files as they are on the machine. Hash: to notice if they change there meanwhile.</summary>
+/// <summary>A stack's files as they are on the machine. Hash: of both, to notice if they change there meanwhile.</summary>
 public sealed record StackSource(string Compose, string Env, string Hash);
 
 /// <summary>Reads, saves and runs stacks, with the machine's own docker compose.</summary>
@@ -25,6 +25,8 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
     private static readonly string[] FileNames = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
     /// <summary>Someone changed the file on the machine since it was opened.</summary>
     private const int ChangedMeanwhile = 9;
+    /// <summary>A stack that was removed left its .env here, with other values.</summary>
+    private const int EnvWasKept = 10;
 
     /// <summary>Runs a script from standard input, saved first so docker can't swallow the rest of it.</summary>
     internal const string RunScript = "sh -c 'f=$(mktemp) && cat > $f && sh $f < /dev/null 2>&1; r=$?; rm -f $f; exit $r'";
@@ -82,58 +84,96 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
             """, TimeSpan.FromSeconds(20), null, ct);
         if (!r.Ok) throw new IOException(r.Last);
         var p = r.Output.Split('\n');
-        static string Text(string b) => Encoding.UTF8.GetString(Convert.FromBase64String(b.Trim()));
-        var compose = Text(p[0]);
-        return new(compose, p.Length > 1 ? Text(p[1]) : "", Hash(compose));
+        var (compose, env) = (Convert.FromBase64String(p[0].Trim()), Convert.FromBase64String(p.Length > 1 ? p[1].Trim() : ""));
+        return new(Encoding.UTF8.GetString(compose), Encoding.UTF8.GetString(env), Hash(compose, env));
     }
 
-    public static string Hash(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+    /// <summary>The .env that a removed stack of this name left behind, or "".</summary>
+    public async Task<string> KeptEnvAsync(string name, CancellationToken ct = default)
+    {
+        var r = await run(RunScript, $"# pdc-stack kept-env {name}\nbase64 -w0 {Q($"{Root}/{name}/.env")}\n", TimeSpan.FromSeconds(20), null, ct);
+        return r.Ok ? Encoding.UTF8.GetString(Convert.FromBase64String(r.Output.Trim())) : throw new IOException(r.Last);
+    }
+
+    public static string Hash(string compose, string env) => Hash(Encoding.UTF8.GetBytes(compose), Encoding.UTF8.GetBytes(env));
+    private static string Hash(byte[] compose, byte[] env) => $"{Convert.ToHexStringLower(SHA256.HashData(compose))}.{Convert.ToHexStringLower(SHA256.HashData(env))}";
 
     /// <summary>docker compose for this stack, using its file when there is one.</summary>
     internal static string Compose(DockerStack s, string? file = null) =>
         $"docker compose --progress plain -p {Q(s.Name)}" + (s.File.Length == 0 ? "" : $" --project-directory {Q(s.Folder)} -f {Q($"{s.Folder}/{file ?? s.File}")}");
 
     /// <summary>
+    /// Defines "up", which starts whatever changed. Containers whose service has gone from the file are
+    /// stopped and renamed first: compose may make the new ones before it removes the old, and then a
+    /// renamed service can't have its container's name or port. They're only deleted once the rest has
+    /// started, and put back if it doesn't. Images are fetched while the old ones still run.
+    /// </summary>
+    private static string Up(DockerStack s)
+    {
+        const string service = "'{{index .Config.Labels \"com.docker.compose.service\"}}'", name = "'{{.Name}}'", on = "'{{if .State.Running}}{{.Id}}{{end}}'";
+        var compose = Compose(s);
+        return $$"""
+            up() (
+            ours() { docker ps -aq --filter label=com.docker.compose.project={{Q(s.Name)}} --filter label=com.docker.compose.oneoff=False; }
+            service() { docker inspect -f {{service}} "$1"; }
+            among() { for x in $2; do [ "$x" != "$1" ] || return 0; done; return 1; }
+            want=$({{compose}} --profile '*' config --services) || exit 1
+            had=; gone=; ran=
+            for c in $(ours); do
+              n=$(service $c) || continue
+              had="$had $n"
+              among "$n" "$want" || gone="$gone $c"
+            done
+            back() {
+              # What this made for services that weren't there before. Volumes are kept.
+              for c in $(ours); do n=$(service $c) || continue; among "$n" "$had" || docker rm -f $c > /dev/null; done
+              for c in $gone; do
+                n=$(docker inspect -f {{name}} $c); n=${n#/}
+                case $n in *-before-deploy) docker rename $c "${n%-before-deploy}";; esac
+              done
+              [ -z "$ran" ] || docker start $ran > /dev/null
+              echo "It didn't start, so what it was replacing is back as it was."
+              exit 1
+            }
+            if [ -n "$gone" ]; then
+              {{compose}} pull --ignore-buildable --policy missing || exit 1
+              # Losing the connection must not end this halfway.
+              trap '' PIPE HUP
+              ran=$(docker inspect -f {{on}} $gone)
+              for c in $gone; do n=$(docker inspect -f {{name}} $c); docker rename $c "${n#/}-before-deploy" || back; done
+              [ -z "$ran" ] || docker stop $ran > /dev/null || back
+            fi
+            if COMPOSE_IGNORE_ORPHANS=true {{compose}} up -d; then [ -z "$gone" ] || docker rm $gone > /dev/null; exit 0; fi
+            [ -z "$gone" ] || back
+            exit 1
+            )
+            """;
+    }
+
+    /// <summary>
     /// Checks the files with docker compose, saves them, then starts whatever changed. Nothing is
     /// saved if the check fails. hash: from when the files were opened; null for a new stack.
     /// </summary>
     /// <param name="replaces">A container this stack takes over from. It's put back if the stack doesn't start.</param>
-    /// <summary>
-    /// Removes containers whose service has gone from the file, before "up" runs. Compose may make the
-    /// new ones first, and then a renamed service can't have its container's name or port. The images are
-    /// fetched beforehand, so a failed download leaves the old container running.
-    /// </summary>
-    private static string ClearRenamed(DockerStack s)
-    {
-        const string service = "'{{index .Config.Labels \"com.docker.compose.service\"}}'";
-        return $"""
-            want=$({Compose(s)} --profile '*' config --services) || exit 1
-            gone=
-            for c in $(docker ps -aq --filter label=com.docker.compose.project={Q(s.Name)} --filter label=com.docker.compose.oneoff=False); do
-              n=$(docker inspect -f {service} $c)
-              printf '%s\n' "$want" | grep -qxF -- "$n" || gone="$gone $c"
-            done
-            if [ -n "$gone" ]; then
-              {Compose(s)} pull --ignore-buildable --policy missing || exit 1
-              docker stop $gone > /dev/null; docker rm $gone > /dev/null || exit 1
-            fi
-            """;
-    }
-
-    public async Task DeployAsync(DockerStack s, string compose, string env, string? hash, Action<string>? onLine = null, string? replaces = null, bool andStart = true, CancellationToken ct = default)
+    /// <param name="setEnvAside">For a new stack: rename a .env left by an earlier one, instead of refusing.</param>
+    public async Task DeployAsync(DockerStack s, string compose, string env, string? hash, Action<string>? onLine = null, string? replaces = null, bool andStart = true, bool setEnvAside = false, CancellationToken ct = default)
     {
         var check = hash is null
             ? $"for f in {string.Join(' ', FileNames)}; do [ ! -e $f ] || {{ echo \"There's already a stack called {s.Name}.\"; exit 1; }}; done"
-            : $"[ \"$(sha256sum {Q(s.File)} | cut -d' ' -f1)\" = {hash} ] || exit {ChangedMeanwhile}";
+            : $"[ \"$(sha256sum < {Q(s.File)} | cut -d' ' -f1).$(cat .env 2>/dev/null | sha256sum | cut -d' ' -f1)\" = {hash} ] || exit {ChangedMeanwhile}";
+        // Kept with an earlier stack's data, and maybe the only copy of its passwords.
+        const string kept = "[ -s .env ] && ! { [ -r .env ] && [ \"$(cat .env)\" = \"$(cat .pdc-env)\" ]; }";
+        var refuse = hash is null && !setEnvAside ? $"if {kept}; then exit {EnvWasKept}; fi" : "true";
+        var aside = hash is null && setEnvAside
+            ? $"if {kept}; then n=.env.old; i=1; while [ -e $n ]; do i=$((i+1)); n=.env.old$i; done; mv .env $n || exit 1; echo \"The earlier .env is kept as $n.\"; fi" : "true";
         var hasEnv = env.Trim().Length > 0;
-        var up = $"{Compose(s)} up -d --remove-orphans";
         var old = Q(replaces ?? "");
-        var aside = Q(replaces + "-before-stack");
-        var start = !andStart ? "true" : replaces is null ? up : $$"""
-            docker rename {{old}} {{aside}} && docker stop {{aside}} > /dev/null
-            if {{up}}; then docker rm {{aside}} > /dev/null 2>&1 || true; else
+        var waiting = Q(replaces + "-before-stack");
+        var start = !andStart ? "true" : replaces is null ? "up" : $$"""
+            docker rename {{old}} {{waiting}} && docker stop {{waiting}} > /dev/null
+            if up; then docker rm {{waiting}} > /dev/null 2>&1 || true; else
               {{Compose(s)}} down > /dev/null 2>&1
-              docker rename {{aside}} {{old}}; docker start {{old}} > /dev/null
+              docker rename {{waiting}} {{old}}; docker start {{old}} > /dev/null
               echo "The stack didn't start, so the container is back as it was."; exit 1
             fi
             """;
@@ -146,15 +186,18 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
             echo {{B64(env)}} | base64 -d > .pdc-env
             umask 022
             echo {{B64(compose)}} | base64 -d > .pdc-compose.yaml
+            {{refuse}}
             {{(hasEnv ? "[ -e .env ] || touch .env" : "true")}}
             {{Compose(s, ".pdc-compose.yaml")}} --env-file .pdc-env config -q || exit 1
+            {{aside}}
             if [ -s .pdc-env ] || [ -e .env ]; then cat .pdc-env > .env && chmod 600 .env || exit 1; fi
             cat .pdc-compose.yaml > {{Q(s.File)}} || exit 1
             echo "Saved."
-            {{(hash is null ? "true" : ClearRenamed(s))}}
+            {{(andStart ? Up(s) : "true")}}
             {{start}}
             """, TimeSpan.FromMinutes(20), onLine, ct);
         if (r.Code == ChangedMeanwhile) throw new StackChangedException();
+        if (r.Code == EnvWasKept) throw new EnvKeptException(s.Name);
         if (!r.Ok) throw new InvalidOperationException(Why(r));
     }
 
@@ -165,8 +208,8 @@ public sealed partial class DockerStacks(Func<string, string?, TimeSpan, Action<
         var command = action switch
         {
             // "up" also makes containers that were deleted, which "start" can't.
-            "start" when s.File.Length > 0 => $"{ClearRenamed(s)}\n{c} up -d",
-            "update" when s.File.Length > 0 => $"{ClearRenamed(s)}\n{c} pull --ignore-buildable && {c} up -d --remove-orphans",
+            "start" when s.File.Length > 0 => $"{Up(s)}\nup",
+            "update" when s.File.Length > 0 => $"{Up(s)}\n{c} pull --ignore-buildable && up",
             "start" or "stop" or "restart" => $"{c} {action}",
             _ => throw new ArgumentException(action),
         };
@@ -242,4 +285,6 @@ public sealed record DockerLogLine(DateTime? At, string Who, string Text, LogLev
     public string Stamp { get; init; } = "";
 }
 
-public sealed class StackChangedException() : Exception("The file was changed on the Docker machine since you opened it.");
+public sealed class StackChangedException() : Exception("The stack's files were changed on the Docker machine since you opened them.");
+
+public sealed class EnvKeptException(string name) : Exception($"An earlier stack called {name} left its .env on the Docker machine, kept with its data. This one has other values and would replace it, so nothing was changed. Use another name to keep both.");

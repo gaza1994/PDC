@@ -178,6 +178,7 @@ def read_compose(text):
 class State:
     def __init__(self):
         self.files = {k: dict(v) for k, v in FILES.items()}
+        self.kept = {}  # the .env of stacks removed without their data
         self.made = 100
         self.vm = None  # {"vmid", "cfg", "status", "booted"}
         self.installed = 0.0
@@ -321,6 +322,8 @@ class Engine(BaseHTTPRequestHandler):
         if path == "system/df":
             time.sleep(1)
             return self._send(200, {"Volumes": [{"Name": k, "UsageData": {"Size": v, "RefCount": 1}} for k, v in SIZES.items() if k in STATE.volumes]})
+        if path == "demo/kept":
+            return self._send(200, STATE.kept)
         if path == "demo/files":
             return self._send(200, STATE.files if STATE.list() or STATE.made > 100 else {})
         if p[0] == "distribution":
@@ -514,13 +517,17 @@ def stack(q):
         return {"lines": [f"Container {c['Names'][0][1:]} {do}" for c in own], "code": 0}
     if do == "remove":
         STATE.containers = [c for c in STATE.list() if c not in own]
-        STATE.files.pop(name, None)
+        gone = STATE.files.pop(name, None)
+        if gone and gone[".env"].strip() and not q["data"]:
+            STATE.kept[name] = gone[".env"]
         return {"lines": [f"Container {c['Names'][0][1:]} Removed" for c in own], "code": 0}
     files = STATE.files.get(name)
-    if q["hash"] and hashlib.sha256(files["compose.yaml"].encode()).hexdigest() != q["hash"]:
+    if q["hash"] and ".".join(hashlib.sha256(files[f].encode()).hexdigest() for f in ("compose.yaml", ".env")) != q["hash"]:
         return {"lines": [], "code": 9}
     if not q["hash"] and files:
         return {"lines": [f"There's already a stack called {name}."], "code": 1}
+    if not q["hash"] and STATE.kept.get(name, q["env"]) != q["env"] and not q.get("aside"):
+        return {"lines": [], "code": 10}
     services = read_compose(q["compose"])
     for v in services.values():
         if v["image"]:
@@ -529,6 +536,7 @@ def stack(q):
         if not v["image"]:
             return {"lines": [f'service "{s}" has neither an image nor a build context specified: invalid compose project'], "code": 1}
     STATE.list()
+    STATE.kept.pop(name, None)
     STATE.files[name] = {"compose.yaml": q["compose"], ".env": q["env"]}
     STATE.made += 1
     if not q.get("start", True):
@@ -612,12 +620,15 @@ def stacks(script):
         say(base64.b64encode(files[name]["compose.yaml"].encode()).decode())
         say(base64.b64encode(files[name][".env"].encode()).decode())
         return 0
-    q = {"name": name, "do": do, "hash": "", "env": "", "compose": "", "replaces": ""}
+    if do == "kept-env":
+        say(base64.b64encode(ask("demo/kept").get(name, "").encode()).decode())
+        return 0
+    q = {"name": name, "do": do, "hash": "", "env": "", "compose": "", "replaces": "", "data": "--volumes" in script, "aside": "mv .env" in script}
     if do == "deploy":
         data = re.findall(r"^echo (\S*) \| base64 -d", script, re.M) if re.search(r"^echo \S+ \| base64 -d > .pdc-env", script, re.M) else [""] + re.findall(r"^echo (\S+) \| base64 -d", script, re.M)
         q["env"], q["compose"] = (base64.b64decode(x).decode() for x in data[:2])
-        q["hash"] = (re.findall(r'= ([0-9a-f]{64}) \]', script) or [""])[0]
-        q["start"] = " up -d" in script
+        q["hash"] = (re.findall(r'= ([0-9a-f]{64}\.[0-9a-f]{64}) \]', script) or [""])[0]
+        q["start"] = "\nup() (" in script
         q["replaces"] = (re.findall(r"^docker rename '([^']+)'", script, re.M) or [""])[0]
     r = tell("demo/stack", q)
     for line in r["lines"]:
@@ -689,7 +700,7 @@ def moves(script):
             sys.stderr.write(f"There's already a volume called {name}.\n")
         return code
     if do == "pause":
-        q = {"name": name, "hash": "", "env": "", "compose": "", "replaces": ""}
+        q = {"name": name, "hash": "", "env": "", "compose": "", "replaces": "", "data": False}
         tell("demo/stack", {**q, "do": "stop"})
         say("ready")
         sys.stdin.buffer.read()

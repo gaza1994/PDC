@@ -171,6 +171,44 @@ public class DockerStackTests
     }
 
     [Fact]
+    public async Task Both_files_are_watched_for_changes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sent = "";
+        CommandResult answer = new(0, Convert.ToBase64String("a: 1\r\n"u8) + "\n" + Convert.ToBase64String("P=1\r\n"u8) + "\n", "");
+        var stacks = new DockerStacks((_, input, _, _, _) => { sent = input!; return Task.FromResult(answer); });
+        var s = new DockerStack("media", "/opt/stacks/media", "compose.yaml", []);
+        var src = await stacks.ReadAsync(s, ct);
+        Assert.Equal(("a: 1\r\n", "P=1\r\n", DockerStacks.Hash("a: 1\r\n", "P=1\r\n")), (src.Compose, src.Env, src.Hash));
+        Assert.NotEqual(src.Hash, DockerStacks.Hash("a: 1\r\n", "P=2\r\n"));
+        await stacks.DeployAsync(s, "a: 2", "P=1", src.Hash, ct: ct);
+        Assert.Contains($"= {src.Hash} ] || exit 9", sent);
+        Assert.Contains("cat .env", sent);
+    }
+
+    [Fact]
+    public async Task An_env_kept_from_before_is_never_written_over()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sent = "";
+        CommandResult answer = new(10, "", "");
+        var stacks = new DockerStacks((_, input, _, _, _) => { sent = input!; return Task.FromResult(answer); });
+        var s = new DockerStack("media", "/opt/stacks/media", "compose.yaml", []);
+        Assert.Contains("called media", (await Assert.ThrowsAsync<EnvKeptException>(() => stacks.DeployAsync(s, "a: 1", "", null, ct: ct))).Message);
+        Assert.DoesNotContain("mv .env", sent);
+        answer = new(0, "", "");
+        await stacks.DeployAsync(s, "a: 1", "", null, setEnvAside: true, ct: ct);
+        Assert.True(sent.IndexOf("mv .env", StringComparison.Ordinal) is > 0 and var mv && mv < sent.IndexOf("cat .pdc-env > .env", StringComparison.Ordinal) && mv > sent.IndexOf("config -q", StringComparison.Ordinal));
+        Assert.DoesNotContain("exit 10", sent);
+    }
+
+    [Theory]
+    [InlineData("type=bind,source=/a,source=/b,target=/x", "/b:/x")]
+    [InlineData("type=bind,source=/a,target=/b,,", "/a:/b")]
+    public void The_last_mount_option_counts(string mount, string volume) =>
+        Assert.Contains($"- {volume}\n", Yaml(DockerRun.Parse($"docker run --mount {mount} nginx").Draft));
+
+    [Fact]
     public async Task Removing_never_touches_files_elsewhere()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -17,22 +17,25 @@ public static class ImageUpdates
     public static bool IsNewer(DockerImage i, IReadOnlyDictionary<string, ImageCheck> checks) =>
         CanCheck(i) && checks.TryGetValue(i.Reference, out var c) && c.For == i.Id && c.Digest.Length > 0 && !i.Digests.Contains(c.Digest);
 
-    /// <summary>Asks about the images that are due. Returns why it had to stop early, or null.</summary>
+    /// <summary>Asks about the images that are due. Returns why some couldn't be asked about, or null.</summary>
     /// <param name="ask">Reference to digest. Throws with the registry's reason.</param>
     public static async Task<string?> CheckAsync(IReadOnlyList<DockerImage> images, IDictionary<string, ImageCheck> checks, bool all, DateTimeOffset now, Func<string, Task<string>> ask)
     {
         foreach (var gone in checks.Keys.Where(k => images.All(i => i.Reference != k)).ToList()) checks.Remove(gone);
+        var closed = new Dictionary<string, string>(); // registries that don't answer, and why
         foreach (var i in images.Where(CanCheck))
         {
+            var host = Registries.Of(i.Reference);
+            if (closed.ContainsKey(host)) continue;
             if (!all && checks.TryGetValue(i.Reference, out var had) && had.For == i.Id && now - had.At < Fresh) continue;
             try { checks[i.Reference] = new(now, i.Id, await ask(i.Reference)); }
             catch (InvalidOperationException ex) when (IsAboutTheImage(ex.Message)) { checks[i.Reference] = new(now, i.Id, ""); }
-            catch (InvalidOperationException ex) { return ex.Message; }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { closed[host] = ex.Message; }
         }
-        return null;
+        return closed.Count == 0 ? null : string.Join("\n", closed.Select(c => $"{c.Key}: {c.Value}"));
     }
 
-    /// <summary>Private, or gone from its registry. Anything else (too many questions, no internet) would fail for the rest too.</summary>
+    /// <summary>Private, or gone from its registry. Anything else (too many questions, not reachable) would fail for that registry's other images too.</summary>
     private static bool IsAboutTheImage(string why)
     {
         bool Has(params string[] any) => any.Any(a => why.Contains(a, StringComparison.OrdinalIgnoreCase));

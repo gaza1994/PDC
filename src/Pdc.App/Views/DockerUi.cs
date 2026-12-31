@@ -262,8 +262,38 @@ internal static class DockerUi
             scroll.UpdateLayout();
             scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
         }));
-        var shown = dlg.ShowAsync().AsTask();
-        if (await Task.WhenAny(job, shown) == job) { dlg.Hide(); await shown; }
+        await Dialogs.BesideAsync(dlg, job);
         await job;
     }
+
+    /// <summary>
+    /// A box for a value. One with several lines gets room for them, because a single-line box would keep
+    /// only the first. Reports what was typed, never what the box itself made of the text.
+    /// </summary>
+    public static TextBox Box(string text, string hint, Action<string> changed)
+    {
+        var b = new TextBox { AcceptsReturn = HasLines(text), PlaceholderText = hint, PlaceholderForeground = Ui.Brush("PdcTextTertiaryBrush"), CornerRadius = new CornerRadius(6), IsSpellCheckEnabled = false };
+        if (b.AcceptsReturn) { b.MaxHeight = 150; b.FontFamily = Mono; b.FontSize = 12; ScrollViewer.SetVerticalScrollBarVisibility(b, ScrollBarVisibility.Auto); ScrollViewer.SetHorizontalScrollBarVisibility(b, ScrollBarVisibility.Auto); }
+        b.Text = text;
+        var was = Ui.Lines(b.Text);
+        b.TextChanged += (_, _) => { if (Ui.Lines(b.Text) is var now && now != was) changed(was = now); };
+        return b;
+    }
+
+    /// <summary>The same for a password. A password box has one line, so a key with several stays hidden behind a button.</summary>
+    public static Control SecretBox(string text, Action<string> changed)
+    {
+        if (HasLines(text))
+        {
+            var host = new ContentControl { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            host.Content = Ui.Button($"Show and edit ({Ui.Lines(text).TrimEnd('\n').Split('\n').Length} lines)", () => { host.Content = Box(text, "", changed); return Task.CompletedTask; });
+            return host;
+        }
+        var was = text;
+        var p = new PasswordBox { Password = text, CornerRadius = new CornerRadius(6), PasswordRevealMode = PasswordRevealMode.Peek };
+        p.PasswordChanged += (_, _) => { if (p.Password != was) changed(was = p.Password); };
+        return p;
+    }
+
+    private static bool HasLines(string text) => text.Contains('\n') || text.Contains('\r');
 }

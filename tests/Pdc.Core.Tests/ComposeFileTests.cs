@@ -311,6 +311,32 @@ public class ComposeFileTests
     [InlineData("simple")] [InlineData("it's $5 \"now\"")] [InlineData("a#b")] [InlineData("")] [InlineData("back\\slash's")] [InlineData("two\nlines")]
     public void Env_values_survive(string v) => Assert.Equal(v, new EnvFile("A=1\n").Set("B", v).Set("A", "2").Get("B"));
 
+    [Theory]
+    [InlineData('"')]
+    [InlineData('\'')]
+    public void Env_values_can_span_lines(char q)
+    {
+        var e = new EnvFile($"A=1\nexport KEY={q}-----BEGIN\nX=not a value\n\n-----END{q} # mine\nB=2\n");
+        Assert.Equal([("A", "1"), ("KEY", "-----BEGIN\nX=not a value\n\n-----END"), ("B", "2")], e.Values);
+        Assert.Equal("A=1\nB=2\n", e.Remove("KEY").Text);
+        Assert.Equal("A=1\nKEY=x\nB=2\n", e.Set("KEY", "x").Text);
+        Assert.Equal(e.Text.Replace("KEY", "CERT"), e.Rename("KEY", "CERT").Text);
+        Assert.Equal(e.Get("KEY"), new EnvFile("KEY=old\n").Merge(e).Get("KEY"));
+        // Quotes that are never closed are just part of the value.
+        Assert.Equal([("A", $"{q}open"), ("B", "2")], new EnvFile($"A={q}open\nB=2\n").Values);
+    }
+
+    [Fact]
+    public void A_new_password_never_replaces_another()
+    {
+        var s = new StackFiles(ComposeFile.Parse("services:\n  app:\n    image: x\n"), new EnvFile("DB_PASSWORD=one\nAPP_DB_PASSWORD=two\n"));
+        var t = s.SetSetting("app", -1, "DB_PASSWORD", "three");
+        Assert.Equal([("DB_PASSWORD", "one"), ("APP_DB_PASSWORD", "two"), ("APP_DB_PASSWORD_2", "three")], t.Env.Values);
+        Assert.Contains("DB_PASSWORD: ${APP_DB_PASSWORD_2}", t.Compose.Text);
+        var pasted = s.Add(DockerRun.Parse("docker run --name app2 -e DB_PASSWORD=one x").Draft);
+        Assert.Equal(s.Env.Text, pasted.Env.Text);
+    }
+
     [Fact]
     public void Problems_are_found_before_deploying()
     {

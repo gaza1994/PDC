@@ -87,8 +87,9 @@ public class ComposeHintsTests
         var sent = "";
         var stacks = new DockerStacks((_, input, _, _, _) => { sent = input ?? ""; return Task.FromResult(new CommandResult(0, "", "")); });
         await stacks.DeployAsync(new DockerStack("kuma", "/opt/stacks/kuma", "compose.yaml", []), "services:\n  server:\n    image: a\n", "", new string('0', 64));
-        int pull = sent.IndexOf("--policy missing", StringComparison.Ordinal), rm = sent.IndexOf("docker rm $gone", StringComparison.Ordinal), up = sent.IndexOf("up -d", StringComparison.Ordinal);
-        Assert.True(pull > 0 && pull < rm && rm < up, sent);
+        int At(string s) => sent.IndexOf(s, StringComparison.Ordinal);
+        Assert.True(At("--policy missing") is > 0 and var pull && pull < At("-before-deploy\" || back") && At("docker stop $ran") < At("up -d") && At("up -d") < At("docker rm $gone"), sent);
+        Assert.DoesNotContain("--remove-orphans", sent);
         Assert.Contains("'{{index .Config.Labels \"com.docker.compose.service\"}}'", sent);
         Assert.DoesNotContain("\r", sent);
     }

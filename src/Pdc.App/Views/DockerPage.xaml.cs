@@ -16,7 +16,7 @@ namespace Pdc.App.Views;
 /// </summary>
 public sealed partial class DockerPage : Page
 {
-    private enum View { None, SetUp, Progress, Gone, Stopped, Connecting, Offline, Machine, Own }
+    private enum View { None, SetUp, Progress, Gone, Other, Stopped, Connecting, Offline, Machine, Own }
 
     private readonly AppState _state = AppState.Current;
     private DockerService Docker => _state.Docker;
@@ -74,7 +74,7 @@ public sealed partial class DockerPage : Page
         if (Docker.Connecting) return View.Connecting;
         if (m.VmId == 0) return View.Offline;
         if (Docker.Vm is not { } vm) return _state.Guests.Count == 0 ? View.Connecting : View.Gone;
-        return vm.IsRunning ? View.Offline : View.Stopped;
+        return Docker.MaybeNotOurs ? View.Other : vm.IsRunning ? View.Offline : View.Stopped;
     }
 
     private void Update()
@@ -95,7 +95,7 @@ public sealed partial class DockerPage : Page
             Body.Children.Clear();
             _banner = new PageBanner { Title = "Docker", Glyph = "\uF158", Art = "docker" };
             Body.Children.Add(_banner);
-            if (want is View.Gone or View.Stopped or View.Offline) _banner.Actions = MachinesMenu();
+            if (want is View.Gone or View.Other or View.Stopped or View.Offline) _banner.Actions = MachinesMenu();
             switch (want)
             {
                 case View.Own: BuildOwn(); break;
@@ -112,11 +112,13 @@ public sealed partial class DockerPage : Page
                 case View.Gone:
                     Message($"{Docker.Machine!.Name} ({Docker.Machine.VmId}) isn't on this host any more",
                         "It was deleted or moved somewhere PDC can't see. You can forget it here and set up a new one.",
-                        Ui.Button("Forget it", async () =>
-                        {
-                            if (await Dialogs.ConfirmAsync(XamlRoot, "Forget this Docker machine?", "PDC deletes its key, so it can't sign in to that machine again, even if you restore it from a backup.", "Forget it", destructive: true))
-                                Docker.Forget();
-                        }));
+                        ForgetIt());
+                    break;
+                case View.Other:
+                    Message($"VM {Docker.Machine!.VmId} may not be your Docker machine",
+                        $"It's called {Docker.Vm!.DisplayName}, and its notes don't have the line PDC put in {Docker.Machine.Name}'s. If you deleted that VM, Proxmox may have given its number to this one: forget the old one here and set up a new one. If you only changed the notes, carry on.",
+                        ForgetIt(), Docker.Vm.IsRunning ? Ui.Button("It's the right one, connect", () => Docker.ConnectAsync())
+                            : Ui.Button("It's the right one, start it", () => Ui.Run($"Start {Docker.Vm!.DisplayName}", c => c.GuestActionAsync(Docker.Vm!, "start"))), OpenVm());
                     break;
                 case View.Stopped:
                     Message($"{Docker.Machine!.Name} is switched off", "Your containers start again with it.",
@@ -129,10 +131,17 @@ public sealed partial class DockerPage : Page
                     if (from != View.Connecting) _ = RetryAsync();
                     break;
             }
+            if (want is View.Stopped or View.Offline) _ = Docker.CheckIsOursAsync();
         }
         if (want == View.Progress) UpdateProgress();
         if (want == View.Machine) UpdateMachine();
     }
+
+    private Button ForgetIt() => Ui.Button("Forget it", async () =>
+    {
+        if (await Dialogs.ConfirmAsync(XamlRoot, "Forget this Docker machine?", "PDC deletes its key, so it can't sign in to that machine again, even if you restore it from a backup.", "Forget it", destructive: true))
+            Docker.Forget();
+    });
 
     private async Task RetryAsync()
     {
