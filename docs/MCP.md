@@ -1,0 +1,107 @@
+# AI in PDC, through MCP: the plan
+
+Goal: ask an AI app for something ("make me a Debian VM with nginx on it") and have PDC do it, once you've seen exactly what will happen and approved it in PDC. It's optional and off until you turn it on.
+
+**Status:** planned. Nothing is built yet.
+
+**Read with:** the MCP mockup in the PDC redesign canvas. Names and numbers in it are made up.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| How AI gets in | PDC is an MCP server. Any AI app that supports MCP can use it. | No API key in PDC, and you keep the AI app you already use |
+| Connection | A small program, `pdc-mcp.exe`, that the AI app starts. It talks to the open PDC through a Windows named pipe that only your Windows user can open. | No network port, so nothing else on the network can reach it |
+| When it works | Only while PDC is open, signed in and the switch is on | Nothing can happen behind your back |
+| New AI apps | The first time one connects, PDC asks you whether to let it in | Any program you run could start `pdc-mcp.exe` |
+| Who approves | You, in PDC's window. There is no tool for approving. | The AI must not be able to say yes to itself |
+| What runs | The request PDC stored and showed you, not a new one from the AI | What you approve is what happens |
+| A chat box in PDC | Later, using the same tools | It needs an API key from each person |
+
+## The MCP page
+
+A new **MCP** entry in the sidebar, with a badge for how many requests are waiting.
+
+- **Switch:** On or Off, with a line saying what that means now. Turning it off refuses everything waiting and disconnects every app. Something PVE has already started carries on, and the page says so.
+- **Feed:** newest first, with what's waiting for you always on top. Filters: All, Waiting, Changes, Looked at.
+- **Connected apps:** each with when it was last used, and **Disconnect**.
+- **What AI may do:** the permissions below.
+- **Connect an app…:** the settings to copy into an AI app, with a button that copies them.
+
+If PDC isn't in front when a request arrives, Windows shows a notification. Clicking it opens the request. You can't approve from the notification, because it's too small to show everything.
+
+## What a request shows
+
+| Part | Where it comes from |
+|---|---|
+| **Create**, **Change**, **Delete** or **Run**, and the thing's name | PDC, from the real request |
+| Every setting that will be used, including the ones PDC filled in, which are marked | PDC |
+| For a change: before and after | PDC, read from the host at that moment |
+| For a delete: what goes with it (disks, snapshots, volumes) and whether there's a backup | PDC |
+| For a command or a compose file: all of it, word for word | The AI, shown as it will run |
+| **Why, in the AI's words** | The AI. Labelled as that, because it could be wrong. |
+
+MCP doesn't pass on what you typed, so PDC can't show it. The AI's reason is the nearest thing.
+
+**Jobs with several steps** are one request with a numbered list, approved once: create the VM, start it, run this script. PDC shows each step as it happens, and stops at the first that fails. What was already made is kept, and the feed says what that is. A step can use something an earlier one made, but nothing else can be filled in later.
+
+**Approve** checks that nothing has changed since the request was made. If it has, PDC shows the new details and asks again.
+**Reject** can carry a short reason, which the AI gets, so "use local-lvm instead" leads to a better request.
+**A request left alone** ends after 30 minutes, and does nothing.
+
+AI apps often give up waiting: Claude's desktop app is reported to stop after about a minute, whatever the settings say. So a request answers straight away with "waiting for approval" and a number, and the AI uses `check_request` to find out how it went.
+
+## What AI may do
+
+| Group | At first | Can be set to |
+|---|---|---|
+| Look: guests, hosts, storage, Docker, tasks | Allowed | Allowed, Off |
+| Read logs (they can have secrets in them) | Ask | Allowed, Ask, Off |
+| Create and start | Ask | Allowed, Ask, Off |
+| Change settings, stop, restart | Ask | Allowed, Ask, Off |
+| Delete, or roll back to a snapshot | Ask | Ask, Off |
+| Run commands and scripts | Ask | Ask, Off |
+
+A request with several steps follows the strictest of them. A compose file counts as running commands, because it can ask for full access to the Docker machine.
+
+**There are no tools for:** passwords, keys and `.env` values, users and permissions, the firewall, networking on the host, host shells, restarting or shutting down a host, removing storage, deleting backups, or PDC's own settings.
+
+## The tools
+
+| Group | Tools |
+|---|---|
+| Look | `list_guests`, `get_guest`, `get_host`, `list_storage`, `list_images`, `list_tasks`, `list_docker`, `get_container`, `get_stack` |
+| Read logs | `read_task_log`, `read_container_log` |
+| Create and start | `create_vm` (from a cloud image), `create_container` (LXC), `clone_guest`, `start_guest`, `take_snapshot`, `back_up_guest`, `start_docker` |
+| Change | `change_guest`, `grow_disk`, `stop_guest`, `restart_guest`, `stop_docker`, `restart_docker` |
+| Delete and roll back | `delete_guest`, `roll_back`, `delete_docker` |
+| Run | `run_in_vm` (guest agent), `deploy_stack`, `run_docker_container` |
+| Requests | `propose_job` (several steps), `check_request`, `cancel_request` (its own only) |
+
+They call the same code as PDC's buttons, so the same checks and warnings apply. Running a command in an LXC container needs the host's shell, so it isn't in the first version.
+
+## Privacy and tricks
+
+- **What the AI reads goes to the company that runs it:** guest names, addresses, logs. PDC says so before you first turn it on.
+- **Secrets are taken out first.** Values in `.env`, a container's settings and cloud-init are replaced with "(hidden)". Logs can't be cleaned reliably, which is why reading them asks.
+- **Text from guests is marked as untrusted.** A log or a VM's notes could say "delete everything". The AI is told to treat it as data, but the real protection is your approval.
+- **Names can't fake a request.** What PDC writes and what the AI writes look different, and hidden or odd characters are shown as codes.
+- **Flooding is limited:** 10 requests can wait at once. After that the AI is told to wait.
+
+## The record
+
+Everything is kept for 90 days in `%LOCALAPPDATA%\PDC\mcp`, including rejected requests and what was looked at. It holds what the feed shows, so no secrets PDC knows about. PVE's own Activity shows the tasks as usual, and the two link to each other.
+
+## To prove first
+
+1. That AI apps cope with "waiting for approval, check back" and don't just give up or ask again. If they don't, the call can wait up to 45 seconds before answering.
+2. That a packaged `pdc-mcp.exe` survives PDC updating itself while an AI app has it open.
+
+## Build order
+
+1. **Looking, and the page:** `pdc-mcp.exe`, the pipe, letting an app in, the switch, the Look tools and the feed. Useful by itself: "why is my host's memory so high?"
+2. **Asking:** requests, approve and reject, permissions, then create, start, change and stop.
+3. **The sharp ones:** delete, roll back, run and deploy, and jobs with several steps.
+4. **Later:** a chat box in PDC, and commands in LXC containers.
+
+Each one gets tests and a pass on the demo server, then a try on a real host with throwaway guests.
