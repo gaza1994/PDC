@@ -85,11 +85,12 @@ They call the same code as PDC's buttons, so the same checks and warnings apply.
 
 ## Ask PDC, the chat
 
-- It uses Claude (`claude-opus-5-6`) through the Claude API, with each person's own key. They pay for what they use: $4 per million tokens in and $20 per million out in December 2026. PDC shows the model and price before a key is added, on an empty chat and in the key box. The key is kept in Windows Credential Manager and only ever goes to Anthropic.
+- It uses Claude through the Claude API, with each person's own key, and they pay for what they use. The default is Claude Haiku 5.5 (`claude-haiku-5-5`), and Claude Sonnet 5.6 and Claude Opus 5.6 are under **Model**. The list and its December 2026 prices are in `AskModel.All`, and in the README. A change of model counts from the next message, in the same chat.
+- PDC shows the model and price before a key is added, on an empty chat and in the key box. The key is kept in Windows Credential Manager and only ever goes to Anthropic.
 - It works whether the MCP switch is on or off, because adding a key is what turns it on.
 - Requests appear in the chat as the same cards, and in the feed. Claude waits until they're answered.
 - **Stop** takes back a request that's waiting. One that was approved carries on.
-- If Claude's safety checks turn a question down, the API may let another Claude model answer it.
+- If Claude's safety checks turn a question down, the API may let another Claude model answer it. Haiku has no such stand-in, so its answer is final.
 - The conversation is gone when PDC closes or signs out. The feed keeps what was asked for.
 
 ## Privacy and tricks

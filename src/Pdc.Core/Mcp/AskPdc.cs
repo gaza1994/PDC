@@ -17,17 +17,34 @@ public sealed class AskLine(SaidBy by, string text)
     public bool Busy { get; set; }
 }
 
+/// <summary>A Claude model the chat can use. Prices are what Anthropic charges the user's own key.</summary>
+/// <param name="Fallback">Whether the API can hand a question this model turns down to another one.</param>
+public sealed record AskModel(string Id, string Name, string For, string ShortPrice, string Price, bool Fallback)
+{
+    public const string PricesPage = "https://claude.com/pricing#api";
+
+    // Checked in December 2026. A change here needs the same change in README.md and docs/MCP.md.
+    /// <summary>The first one is the default.</summary>
+    public static readonly IReadOnlyList<AskModel> All =
+    [
+        new("claude-haiku-5-5", "Claude Haiku 5.5", "Quick and cheapest. Fine for most things.", "$0.10 in, $0.50 out",
+            "$0.10 per million tokens in and $0.50 per million out (December 2026). Once a chat passes 100,000 tokens, that goes up to $0.50 and $2.50", false),
+        new("claude-sonnet-5-6", "Claude Sonnet 5.6", "Better at jobs with several steps.", "$2 in, $10 out",
+            "$2 per million tokens in and $10 per million out (December 2026)", true),
+        new("claude-opus-5-6", "Claude Opus 5.6", "The most capable of the three, for the trickiest jobs.", "$4 in, $20 out",
+            "$4 per million tokens in and $20 per million out (December 2026)", true),
+    ];
+
+    /// <summary>The saved choice, or the default when there isn't one or PDC no longer offers it.</summary>
+    public static AskModel Find(string? id) => All.FirstOrDefault(m => m.Id == id) ?? All[0];
+}
+
 /// <summary>
 /// The chat box: Claude with the same tools, permissions and approvals as any AI app. It uses the
 /// user's own API key and only runs what the host lets it.
 /// </summary>
-public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = null)
+public sealed class AskPdc(McpHost host, Func<string?> key, Func<AskModel> model, HttpClient? http = null)
 {
-    // Changing the model means changing its name and price here, and in README.md and docs/MCP.md.
-    public const string Model = "claude-opus-5-6";
-    public const string ModelName = "Claude Opus 5.6";
-    public const string Price = "$4 per million tokens in and $20 per million out (December 2026)";
-    public const string PricesPage = "https://claude.com/pricing#api";
     private const int MostRounds = 40;
 
     private const string System =
@@ -82,7 +99,7 @@ public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = n
         Lines.Add(new(SaidBy.User, text.Trim()));
         _history.Add(new BetaUserMessageParam { Content = text.Trim() });
         Changed?.Invoke();
-        try { await WorkAsync(secret, stop.Token); }
+        try { await WorkAsync(secret, model(), stop.Token); }
         catch (OperationCanceledException) { Problem("Stopped."); }
         catch (Exception ex) { Problem(Explain(ex)); }
         finally { _stop = null; if (_clearAfter) Clear(); Changed?.Invoke(); }
@@ -95,7 +112,7 @@ public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = n
     private static string Explain(Exception ex) => ex switch
     {
         AnthropicUnauthorizedException => "Claude didn't accept the API key. Check it, or make a new one in the Claude Console.",
-        AnthropicForbiddenException => "This API key isn't allowed to use this model.",
+        AnthropicForbiddenException => "This API key isn't allowed to use this model. Try another one under Model.",
         AnthropicRateLimitException => "Too many requests for this API key just now. Wait a minute and try again.",
         AnthropicBadRequestException b when b.Message.Contains("credit balance", StringComparison.OrdinalIgnoreCase) => "The API account for this key has no credit left. You can add some in the Claude Console, under Billing.",
         Anthropic5xxException => "Claude is busy or having trouble. Try again in a moment.",
@@ -104,7 +121,7 @@ public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = n
         _ => "Something went wrong: " + AiText.Tail(ex.Message, 400),
     };
 
-    private async Task WorkAsync(string secret, CancellationToken ct)
+    private async Task WorkAsync(string secret, AskModel use, CancellationToken ct)
     {
         // The address is fixed, or a stray ANTHROPIC_BASE_URL could send the key somewhere else.
         // PDC_CLAUDE is for the demo server's pretend Claude, so it only counts for this PC.
@@ -112,17 +129,20 @@ public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = n
         var client = http is null ? new AnthropicClient { ApiKey = secret, BaseUrl = home } : new AnthropicClient { ApiKey = secret, BaseUrl = home, HttpClient = http, MaxRetries = 0 };
         for (var round = 0; round < MostRounds; round++)
         {
-            var m = await client.Beta.Messages.Create(new MessageCreateParams
+            var ask = new MessageCreateParams
             {
-                Model = Model, MaxTokens = 16000, System = System, Tools = Tools, Messages = [.. _history],
+                Model = use.Id, MaxTokens = 16000, System = System, Tools = Tools, Messages = [.. _history],
                 OutputConfig = new BetaOutputConfig { Effort = Effort.Medium },
                 CacheControl = new BetaCacheControlEphemeral(),
-                // If Claude's safety checks turn a question down, another model may still answer it.
-                Betas = ["server-side-fallback-2026-07-01"], Fallbacks = new Default(),
-            }, ct);
+                // Always sent: after a change of model, the chat can hold a fallback mark that's only accepted with it.
+                Betas = ["server-side-fallback-2026-07-01"],
+            };
+            // If Claude's safety checks turn a question down, another model may still answer it.
+            if (use.Fallback) ask = ask with { Fallbacks = new Default() };
+            var m = await client.Beta.Messages.Create(ask, ct);
             var why = m.StopReason?.Raw() ?? "";
             if (why == "schema_enforcement_failed") continue; // nothing in it can be used: ask again
-            if (why == "refusal") { Problem("Claude can't help with that one. Try asking in another way."); return; }
+            if (why == "refusal") { Problem($"{use.Name} can't help with that one. Try asking in another way."); return; }
 
             _history.Add(new BetaAssistantMessageParam { Content = m.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList() });
             var calls = new List<BetaToolUseBlock>();

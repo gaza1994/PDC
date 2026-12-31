@@ -22,6 +22,8 @@ public sealed class AppSettings
     public List<Docker.RegistryAccount> Registries { get; set; } = [];
     /// <summary>Whether AI apps can use PDC, which ones, and what they may do.</summary>
     public Mcp.McpSettings Mcp { get; set; } = new();
+    /// <summary>The Claude model Ask PDC uses. Empty: the default one.</summary>
+    public string? AskModel { get; set; }
 }
 
 /// <summary>Settings as JSON in %LOCALAPPDATA%\PDC\settings.json. Holds no secrets.</summary>

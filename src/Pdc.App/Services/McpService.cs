@@ -39,7 +39,13 @@ public sealed class McpService : IMcpWorld
     private bool? _hasKey;
 
     /// <summary>Kept here, so a conversation carries on while you look at another page.</summary>
-    public AskPdc Chat => field ??= new AskPdc(Host, () => CredentialStore.Read(KeyTarget));
+    public AskPdc Chat => field ??= new AskPdc(Host, () => CredentialStore.Read(KeyTarget), () => Model);
+    /// <summary>Used from the next message on, in the same chat.</summary>
+    public AskModel Model
+    {
+        get => AskModel.Find(_state.Settings.AskModel);
+        set { _state.Settings.AskModel = value.Id; _state.Store.Save(_state.Settings); }
+    }
     public bool HasKey => _hasKey ??= CredentialStore.Read(KeyTarget) is { Length: > 0 };
     public void SetKey(string? key)
     {
