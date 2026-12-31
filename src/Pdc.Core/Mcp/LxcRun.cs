@@ -47,7 +47,20 @@ public static partial class LxcRun
         return new(code, Regex.Replace(text, @"[^\n]*\r(?!\n)", "").Trim('\n', '\r'));
     }
 
-    public static async Task<LxcRunResult> RunAsync(PveClient client, Guest g, string script, TimeSpan patience, CancellationToken ct = default)
+    /// <summary>The newest part of what it has printed so far, without half an end mark.</summary>
+    internal static string? Live(string seen, string mark)
+    {
+        var start = seen.IndexOf("PDCB" + mark, StringComparison.Ordinal);
+        if (start < 0) return null;
+        start += 4 + mark.Length;
+        // From a whole line, so a colour code isn't cut in two.
+        if (seen.Length - start > 60_000) start = seen.IndexOf('\n', seen.Length - 60_000) is >= 0 and var line ? line : seen.Length - 60_000;
+        var text = Read($"PDCB{mark}{seen[start..]}", mark)!.Output;
+        return text.LastIndexOf("PDCE", StringComparison.Ordinal) is >= 0 and var half && ("PDCE" + mark + ":").StartsWith(text[half..], StringComparison.Ordinal) ? text[..half].TrimEnd('\n') : text;
+    }
+
+    /// <param name="live">Gets what has been printed so far, a few times a second while there's more.</param>
+    public static async Task<LxcRunResult> RunAsync(PveClient client, Guest g, string script, TimeSpan patience, Action<string>? live = null, CancellationToken ct = default)
     {
         if (!client.HasRootShell) throw new McpProblem("Running commands in a container goes through the host's shell, and PDC is only allowed to do that when it's signed in as root@pam.");
         var mark = Guid.NewGuid().ToString("N");
@@ -63,7 +76,7 @@ public static partial class LxcRun
             void Saw(ReadOnlySpan<byte> bytes)
             {
                 var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
-                seen.Append(chars, 0, utf8.GetChars(bytes, chars, false));
+                lock (seen) seen.Append(chars, 0, utf8.GetChars(bytes, chars, false));
             }
             Saw(term.InitialOutput.Span);
             await term.ResizeAsync(200, 50, limit.Token);
@@ -83,6 +96,22 @@ public static partial class LxcRun
                 }
                 catch { /* the reader notices */ }
             }, CancellationToken.None);
+            async Task Tell()
+            {
+                var told = 0;
+                try
+                {
+                    while (true)
+                    {
+                        await Task.Delay(300, typing.Token);
+                        string? now = null;
+                        lock (seen) if (seen.Length != told) (now, told) = (seen.ToString(), seen.Length);
+                        if (now is not null && Live(now, mark) is { Length: > 0 } text) live(text);
+                    }
+                }
+                catch (OperationCanceledException) { /* it's over */ }
+            }
+            var telling = live is null ? Task.CompletedTask : Tell();
             var buf = new byte[16 * 1024];
             try
             {
@@ -95,7 +124,7 @@ public static partial class LxcRun
                     if (seen.ToString(Math.Max(0, seen.Length - n - 100), Math.Min(seen.Length, n + 100)).Contains("PDCE" + mark, StringComparison.Ordinal) && (got = Read(seen.ToString(), mark))?.Code is not null) break;
                 }
             }
-            finally { typing.Cancel(); await type; }
+            finally { typing.Cancel(); await type; await telling; }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(null, Read(seen.ToString(), mark)?.Output ?? ""); }
         catch (WebSocketException ex) { throw new McpProblem($"The connection to the host's shell broke: {ex.Message}"); }

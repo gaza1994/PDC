@@ -21,9 +21,9 @@ public interface IMcpWorld
     Task<(string Private, string Public)> MakeKeyAsync();
     Task<CloudBootOutput> WatchBootAsync(Guest vm, TimeSpan patience, CancellationToken ct);
     /// <summary>Runs a command on a new VM with a key that's only used for that.</summary>
-    Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, CancellationToken ct);
-    /// <summary>Runs a script in an LXC container, through the host's shell.</summary>
-    Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, CancellationToken ct);
+    Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, Action<string>? onLine, CancellationToken ct);
+    /// <summary>Runs a script in an LXC container, through the host's shell. live gets what has been printed so far.</summary>
+    Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, Action<string> live, CancellationToken ct);
 }
 
 /// <summary>
@@ -50,8 +50,8 @@ internal sealed class SameWorld(IMcpWorld world) : IMcpWorld
     public Task RefreshAsync() => world.RefreshAsync();
     public Task<(string Private, string Public)> MakeKeyAsync() => world.MakeKeyAsync();
     public Task<CloudBootOutput> WatchBootAsync(Guest vm, TimeSpan patience, CancellationToken ct) => world.WatchBootAsync(vm, patience, ct);
-    public Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, CancellationToken ct) => world.SshAsync(m, privateKey, command, input, patience, ct);
-    public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, CancellationToken ct) => world.RunInLxcAsync(g, script, patience, ct);
+    public Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, Action<string>? onLine, CancellationToken ct) => world.SshAsync(m, privateKey, command, input, patience, onLine, ct);
+    public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, Action<string> live, CancellationToken ct) => world.RunInLxcAsync(g, script, patience, live, ct);
 }
 
 /// <summary>The Docker machine, through the same code as PDC's Docker pages.</summary>

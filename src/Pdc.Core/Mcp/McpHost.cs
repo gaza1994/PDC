@@ -318,7 +318,7 @@ public sealed class McpHost
         _record.Write(e); // so it's there even if PDC is closed half way
         News(e);
         var said = new StringBuilder();
-        var run = new McpRun(doing => { e.Doing = AiText.Line(doing); Changed?.Invoke(); }, upid => { e.Tasks.Add(upid); Changed?.Invoke(); });
+        var run = new McpRun(doing => { e.Doing = AiText.Line(doing); Changed?.Invoke(); }, upid => { e.Tasks.Add(upid); Changed?.Invoke(); }, (text, more) => Print(e, text, more));
         foreach (var s in steps)
         {
             try
@@ -341,6 +341,30 @@ public sealed class McpHost
         }
         e.Result = said.ToString().TrimEnd();
         End(e, EntryState.Done, "");
+    }
+
+    private const int MostPrinted = 60_000;
+    private bool _telling;
+
+    private void Print(McpEntry e, string text, bool more)
+    {
+        while (e.Printed.Count <= e.StepsDone) e.Printed.Add("");
+        text = text.ReplaceLineEndings("\n");
+        if (more) text = e.Printed[e.StepsDone] + text + "\n";
+        // The end is what matters, and from the start of a line.
+        if (text.Length > MostPrinted) text = text[^MostPrinted..] is var end && end.IndexOf('\n') is >= 0 and var cut ? end[(cut + 1)..] : end;
+        e.Printed[e.StepsDone] = text;
+        e.PrintedTimes++;
+        if (!_telling) _ = TellSoonAsync();
+    }
+
+    /// <summary>A busy command prints faster than anyone can read, so pages hear a few times a second.</summary>
+    private async Task TellSoonAsync()
+    {
+        _telling = true;
+        await Task.Delay(200);
+        _telling = false;
+        Changed?.Invoke();
     }
 
     private void End(McpEntry e, EntryState state, string outcome)

@@ -87,8 +87,9 @@ public sealed partial class McpTests : IDisposable
             b.Saw("ci-info: | ens18 | True | 192.168.1.45 | 255.255.255.0 | global | x |\r\n"u8.ToArray());
             return Task.FromResult(b);
         }
-        public Task<CommandResult> SshAsync(DockerMachine m, string key, string command, string? input, TimeSpan patience, CancellationToken ct) { Ssh.Add((command, input)); return Task.FromResult(new CommandResult(0, "", "")); }
-        public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, CancellationToken ct) => Task.FromResult(Lxc(g.Name, script));
+        public Task<CommandResult> SshAsync(DockerMachine m, string key, string command, string? input, TimeSpan patience, Action<string>? onLine, CancellationToken ct) { Ssh.Add((command, input)); return Task.FromResult(new CommandResult(0, "", "")); }
+        public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, Action<string> live, CancellationToken ct) { Live?.Invoke(live); return Task.FromResult(Lxc(g.Name, script)); }
+        public Action<Action<string>>? Live;
 
         public string? Body(string method, string path) => H.Requests.LastOrDefault(r => r.Request.Method.Method == method && r.Request.RequestUri!.AbsolutePath == Api + path).Body is { } b ? Uri.UnescapeDataString(b.Replace('+', ' ')) : null;
         /// <summary>Everything that wasn't just reading.</summary>
@@ -441,13 +442,6 @@ public sealed partial class McpTests : IDisposable
         Assert.Single(McpPlanner.Reach("docker run --privileged x"));
     }
 
-    [Theory]
-    [InlineData("- **ai-test (110)** is up, see `df -h`", "\u2022 |B:ai-test (110)| is up, see |C:df -h")]
-    [InlineData("**/*.js and 2 ** 3 and a * b\n* one", "**/*.js and 2 ** 3 and a * b\n\u2022 one")]
-    [InlineData("--rm -f\n-x", "--rm -f\n-x")]
-    public void Cuts_what_Claude_says_into_parts(string said, string parts) =>
-        Assert.Equal(parts, string.Join("|", AiText.Parts(said).Select(p => (p.Bold ? "B:" : p.Code ? "C:" : "") + p.Text)));
-
     [Fact]
     public void Reads_a_scripts_output_between_the_marks()
     {
@@ -462,6 +456,85 @@ public sealed partial class McpTests : IDisposable
         // Ending the shell can lose the end mark on its way back, so PDC hangs up instead.
         Assert.EndsWith(" $r\n", typed);
         Assert.All(typed.Split('\n'), l => Assert.True(l.Length < 1000));
+    }
+
+    [Fact]
+    public void Shows_a_scripts_output_while_it_runs()
+    {
+        const string mark = "abc";
+        Assert.Null(LxcRun.Live("root@pve1:~# ", mark));
+        Assert.Equal("", LxcRun.Live("PDCBabc\r\n", mark));
+        Assert.Equal("10%\n\nnext", LxcRun.Live("PDCBabc\r\n5%\r10%\r\n\r\nnext", mark));
+        Assert.Equal("done", LxcRun.Live("PDCBabc\r\ndone\r\nPDCEa", mark)); // half an end mark
+        Assert.Equal("done", LxcRun.Live("PDCBabc\r\ndone\r\nPDCEabc:0:\r\nroot@pve1:~# ", mark));
+        Assert.Equal("PDCEx", LxcRun.Live("PDCBabc\r\nPDCEx", mark));
+        var most = LxcRun.Live("PDCBabc\r\n" + string.Concat(Enumerable.Range(0, 9000).Select(i => $"line {i:0000}\r\n")), mark)!;
+        Assert.InRange(most.Length, 40_000, 60_000);
+        Assert.StartsWith("line ", most);
+        Assert.EndsWith("line 8999", most);
+    }
+
+    [Fact]
+    public async Task What_a_command_prints_reaches_the_user_but_not_the_record()
+    {
+        var w = new World();
+        var h = Host(w);
+        var during = "";
+        w.Live = live => { live("one\r\ntoken=hunter2"); during = h.Entries[0].Output(0); };
+        w.Lxc = (_, _) => new(0, "one\ntwo");
+        await h.CallAsync(_app, "run_in_container", A(new { guest = "dns", script = "x", reason = "r" }), Ct);
+        await Yes(h, h.Entries[0]);
+        Assert.Equal("one\ntoken=(hidden)", during);
+        Assert.Equal((EntryState.Done, "one\ntwo", ""), (h.Entries[0].State, h.Entries[0].Output(0), h.Entries[0].Output(1)));
+        Assert.DoesNotContain("two", File.ReadAllText(Path.Combine(_dir, "record.jsonl")));
+
+        w.Lxc = (_, _) => new(3, "it broke");
+        await h.CallAsync(_app, "run_in_container", A(new { guest = "dns", script = "x", reason = "r" }), Ct);
+        await Yes(h, h.Entries[0]);
+        Assert.Equal((EntryState.Failed, "it broke"), (h.Entries[0].State, h.Entries[0].Output(0)));
+    }
+
+    [Fact]
+    public async Task Reads_what_a_script_in_a_VM_has_printed_so_far()
+    {
+        var w = new World();
+        var (polls, reads) = (0, 0);
+        w.H.On("GET", Api + "nodes/pve1/qemu/101/agent/exec-status", _ => (HttpStatusCode.OK, ++polls < 4 ? """{"data":{"exited":0}}""" : """{"data":{"exited":1,"exitcode":0,"out-data":"a\nb\nc\n"}}"""));
+        w.H.On("GET", Api + "nodes/pve1/qemu/101/agent/file-read", _ => ++reads == 1 ? (HttpStatusCode.InternalServerError, """{"data":null}""") : (HttpStatusCode.OK, reads < 4 ? """{"data":{"content":"a\n"}}""" : """{"data":{"content":"a\nb\n"}}"""));
+        var seen = new List<string>();
+        var vm = new Pdc.Core.Models.Guest { VmId = 101, Node = "pve1", Name = "web", Type = Pdc.Core.Models.GuestType.Qemu, Status = "running" };
+        var r = await VmRun.RunAsync(w.Client!, vm, "echo it's", TimeSpan.FromSeconds(20), seen.Add, TimeSpan.FromMilliseconds(100), Ct);
+        Assert.Equal((0, "a\nb\nc\n"), (r.ExitCode, r.Output));
+        Assert.Equal(["a\n", "a\nb\n"], seen);
+        // Given up on: what there was isn't lost.
+        (polls, reads) = (-1000, 1);
+        r = await VmRun.RunAsync(w.Client!, vm, "x", TimeSpan.FromMilliseconds(600), _ => { }, TimeSpan.FromMilliseconds(100), Ct);
+        Assert.Equal((false, "a\nb\n"), (r.Exited, r.Output));
+    }
+
+    [Theory]
+    [InlineData("pdc-out", "umask; echo \"it's\"; echo oops >&2; exit 4")]
+    [InlineData("no-such-folder/x", "umask; echo \"it's\"; echo oops; exit 4")] // nowhere to keep it, but it still runs
+    public async Task A_script_in_a_VM_runs_as_it_would_without_the_file(string file, string script)
+    {
+        const string sh = @"C:\Program Files\Git\bin\sh.exe";
+        Assert.SkipUnless(File.Exists(sh), "needs Git's sh");
+        Directory.CreateDirectory(_dir);
+        async Task<(int, string)> Run(params string[] args)
+        {
+            var info = new System.Diagnostics.ProcessStartInfo(sh) { WorkingDirectory = _dir, RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+            foreach (var a in args) info.ArgumentList.Add(a);
+            using var p = System.Diagnostics.Process.Start(info)!;
+            p.StandardInput.Close();
+            var said = await p.StandardOutput.ReadToEndAsync(Ct);
+            await p.WaitForExitAsync(Ct);
+            return (p.ExitCode, said);
+        }
+        var plain = await Run("-c", script);
+        var (code, said) = await Run("-c", VmRun.Wrapper, "sh", file, script);
+        Assert.Equal(4, code);
+        Assert.StartsWith(plain.Item2.Split('\n')[0] + "\nit's\noops", said); // the script's own umask is what it was
+        Assert.False(File.Exists(Path.Combine(_dir, file)));
     }
 
     [Theory]

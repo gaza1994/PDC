@@ -282,6 +282,9 @@ def host_shell(sock, send):
             time.sleep(1.5)
             send(f"\r\nPDCB{m[1]}\r\n")
             send(f"Demo server: this would have run in container {m[2]}.\r\n")
+            for i in range(1, 41):
+                time.sleep(0.25)
+                send(f"\x1b[32mGet:{i}\x1b[0m http://deb.debian.org/debian trixie/main amd64 package-{i}\r\n")
             if text.rstrip().endswith("; exit"):
                 return  # as on a real host: what's printed just before the shell ends can get lost
             send(f"\r\nPDCE{m[1]}:0:\r\nroot@pve1:~# ")
@@ -335,6 +338,29 @@ def claude(body):
             blocks = [text("That's done. (I'm the demo's pretend Claude, so this answer is always the same.)")]
         else:
             blocks = [text("- **dev-workstation** uses the most, then `nas`. Neither is close to its limit. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+    elif re.search(r"\bshow\b", said, re.I):
+        blocks = [text('''## Your disks
+**local-lvm** fills up first. Here's how they compare:
+
+| Storage | Kind | Used | Full in about |
+|:--|:--|--:|--:|
+| `local-lvm` | LVM-thin | 71% | 5 months |
+| `local` | Folder | 38% | over a year |
+| `backups` | NFS | 52% | 9 months |
+
+### What you can do
+1. Delete old snapshots of **nas**, as they hold on to space you no longer see
+2. Trim the containers:
+   - It's quick, and nothing has to stop
+   - Run this on the host
+
+```bash
+# every running container
+pct list | awk '$2=="running" {print $1}' | xargs -n1 pct fstrim
+```
+
+---
+Uptime Kuma is at http://192.0.2.10:3001, and there's more in [the guide](https://pve.proxmox.com/wiki/Storage).''')]
     elif re.search(r"\binstall\b", said, re.I):
         blocks = [use("run_in_container", guest="media", script="apt-get update\napt-get install -y nginx", reason="You asked for nginx.")]
     elif re.search(r"\b(make|create|spin)\b", said, re.I):

@@ -1,7 +1,6 @@
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Pdc.App.Services;
 using Pdc.App.Views.Kit;
@@ -32,6 +31,7 @@ public sealed partial class AskPage : Page
         var banner = new PageBanner { Title = "Ask PDC", Subtitle = "Say what you want in your own words. Claude looks, and asks before it changes anything.", Glyph = "\uE99A", Art = "mcp" };
         var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         acts.Children.Add(Ui.Button("New chat", () => { Chat.Clear(); _box.Focus(FocusState.Programmatic); return Task.CompletedTask; }));
+        acts.Children.Add(ChatsButton());
         ToolTipService.SetToolTip(_model, "The Claude model that answers. They cost different amounts.");
         acts.Children.Add(_model);
         acts.Children.Add(Ui.Button("API key…", KeyAsync));
@@ -43,6 +43,8 @@ public sealed partial class AskPage : Page
         middle.Children.Add(_start);
         middle.Children.Add(_lines);
         _scroll = new ScrollViewer { Content = middle };
+        _scroll.ViewChanged += (_, e) => { if (!e.IsIntermediate) _follow = _scroll.VerticalOffset >= _scroll.ScrollableHeight - 60; };
+        _lines.SizeChanged += (_, _) => ToEnd();
         Grid.SetRow(_scroll, 1);
         Body.Children.Add(_scroll);
 
@@ -73,6 +75,7 @@ public sealed partial class AskPage : Page
         var text = Ui.Lines(_box.Text);
         if (Chat.Busy || text.Trim().Length == 0) return;
         _box.Text = "";
+        _follow = true;
         await Chat.SendAsync(text);
     }
 
@@ -87,8 +90,6 @@ public sealed partial class AskPage : Page
         if (_startShown != (key, Mcp.Model)) { _startShown = (key, Mcp.Model); ModelMenu(); Start(key); }
 
         foreach (var gone in _views.Keys.Except(Chat.Lines).ToList()) { _lines.Children.Remove(_views[gone].View); _views.Remove(gone); }
-        var atEnd = _scroll.VerticalOffset >= _scroll.ScrollableHeight - 60;
-        var more = false;
         foreach (var l in Chat.Lines)
         {
             // A request that was only a look has nothing to approve, so it stays one line.
@@ -100,7 +101,6 @@ public sealed partial class AskPage : Page
             if (v.View is not null) _lines.Children[_lines.Children.IndexOf(v.View)] = view;
             else _lines.Children.Add(view);
             _views[l] = (sig, view, c);
-            more = true;
         }
         if (_thinking is not null) { _lines.Children.Remove(_thinking); _thinking = null; }
         if (Chat.Busy && Chat.Lines.All(l => !l.Busy))
@@ -110,11 +110,13 @@ public sealed partial class AskPage : Page
             p.Children.Add(Ui.Label("Thinking…"));
             _lines.Children.Add(_thinking = p);
         }
-        // Follow along, unless they've scrolled up to read something.
-        if (more && atEnd) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { _scroll.UpdateLayout(); _scroll.ChangeView(null, _scroll.ScrollableHeight, null); });
     }
 
     private FrameworkElement? _thinking;
+    /// <summary>Whether to keep the end in view. Not once they've scrolled up to read something.</summary>
+    private bool _follow = true;
+
+    private void ToEnd() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (_follow) _scroll.ChangeView(null, _scroll.ScrollableHeight, null); });
 
     private static FrameworkElement Line(AskLine l)
     {
@@ -124,15 +126,7 @@ public sealed partial class AskPage : Page
             case SaidBy.User:
                 return new Border { Background = Ui.Brush("PdcAccentSubtleBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 620, Child = text };
             case SaidBy.Claude:
-                text.Text = "";
-                foreach (var (part, bold, code) in AiText.Parts(l.Text))
-                {
-                    var run = new Run { Text = part };
-                    if (bold) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-                    if (code) run.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas");
-                    text.Inlines.Add(run);
-                }
-                return new Border { Background = Ui.Brush("PdcSurfaceBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 720, Child = text };
+                return new Border { Background = Ui.Brush("PdcSurfaceBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 720, Child = ChatView.Build(l.Text) };
             case SaidBy.Tool:
                 var p = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(4, 0, 0, 0) };
                 if (l.Busy) p.Children.Add(new ProgressRing { IsActive = true, Width = 14, Height = 14 });
@@ -175,7 +169,7 @@ public sealed partial class AskPage : Page
         {
             var p = new StackPanel { Spacing = 10 };
             p.Children.Add(Ui.Strong("This needs your own API key", 15));
-            p.Children.Add(Ui.Label("The chat uses Claude through the Claude API. You pay Anthropic for what you use, and you can pick a different model under Model at the top. The key stays in Windows Credential Manager on this PC. What you type and what Claude looks at is sent to Anthropic, which can keep it for 30 days."));
+            p.Children.Add(Ui.Label("The chat uses Claude through the Claude API. You pay Anthropic for what you use, and you can pick a different model under Model at the top. The key stays in Windows Credential Manager on this PC. What you type and what Claude looks at is sent to Anthropic, which can keep it for 30 days. PDC keeps your chats on this PC for 30 days too, encrypted, and you can delete them under Chats."));
             p.Children.Add(Ui.Label(Cost));
             p.Children.Add(Ui.Label("If you already have an AI app such as Claude Desktop, you don't need this: connect it on the MCP page instead."));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

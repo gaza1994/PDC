@@ -26,7 +26,7 @@ public sealed partial class McpPlanner
             if (action != "start" && s.Running == 0) throw new McpProblem($"Nothing in {s.Name} is running.");
             return new(new(tool, kind, $"{pre}stack {s.Name}") { Rows = [Row("Containers", s.Containers.Count > 0 ? string.Join(", ", s.Containers.Select(c => c.Name)) : "Made from its compose file", true)] }, group, async (run, ct) =>
             {
-                await _look.Docker.WithStackAsync(s.Name, action, x => x.ActAsync(s, action, l => run.Say(AiText.Line(l)), ct));
+                await _look.Docker.WithStackAsync(s.Name, action, x => x.ActAsync(s, action, run.Line, ct));
                 return $"Stack {s.Name} is {done}.";
             });
         }
@@ -68,7 +68,7 @@ public sealed partial class McpPlanner
                     Row("Its files", !s.IsOurs ? "Left where they are" : data ? "Compose file and .env deleted" : "Compose file and .env kept on the machine", a.Has("with_data")),
                 ],
                 data ? ["Its data goes too. This can't be undone.", .. volumes.Count > 0 ? new[] { "Volumes that were made outside the stack are kept." } : []] : [],
-                (run, x) => _look.Docker.WithStackAsync(s.Name, "remove", f => f.RemoveAsync(s, data, l => run.Say(AiText.Line(l)), x)));
+                (run, x) => _look.Docker.WithStackAsync(s.Name, "remove", f => f.RemoveAsync(s, data, run.Line, x)));
         }
         var t = await d.Client.ThingsAsync(ct);
         string Users(Func<DockerContainer, bool> uses) => string.Join(", ", d.Containers.Where(uses).Select(c => c.Name));
@@ -155,7 +155,7 @@ public sealed partial class McpPlanner
         }, ToolGroup.Run, async (run, c) =>
         {
             var s = old ?? new DockerStack(name, $"{DockerStacks.Root}/{name}", "compose.yaml", []);
-            try { await _look.Docker.WithStackAsync(name, "deploy", f => f.DeployAsync(s, real, env ?? src?.Env ?? "", src?.Hash, l => run.Say(AiText.Line(l)), ct: c)); }
+            try { await _look.Docker.WithStackAsync(name, "deploy", f => f.DeployAsync(s, real, env ?? src?.Env ?? "", src?.Hash, run.Line, ct: c)); }
             catch (EnvKeptException) { throw new McpProblem($"An earlier stack called {name} left its .env on the Docker machine, with other values. The user can deploy it in PDC and choose which to use, or you can pick another name."); }
             catch (StackChangedException) { throw new McpProblem($"{name} was changed on the Docker machine meanwhile. Read it again with get_stack."); }
             var up = _look.Docker.Stacks.FirstOrDefault(x => x.Name == name);
@@ -190,7 +190,7 @@ public sealed partial class McpPlanner
             ],
         }, ToolGroup.Run, async (run, ct) =>
         {
-            await _look.Docker.ChangeAsync((_, jobs) => jobs.StartNewAsync(form, l => run.Say(AiText.Line(l)), ct));
+            await _look.Docker.ChangeAsync((_, jobs) => jobs.StartNewAsync(form, run.Line, ct));
             var c = _look.Docker.Containers.FirstOrDefault(c => c.Name == form.Name);
             return $"The container is started.{(c is null ? "" : $" {c.Name}: {c.Status}.")}";
         });

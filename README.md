@@ -58,6 +58,8 @@ Off until you turn it on. PDC is an [MCP](https://modelcontextprotocol.io) serve
   | Claude Opus 5.6 | $4 | $20 |
 
   These are December 2026 prices in US dollars. See [current prices](https://claude.com/pricing#api).
+  Chats are kept on your PC for 30 days, encrypted for your Windows account, so you can go back to one. You can delete them under **Chats**.
+- **Watch it work:** what a command prints shows up as it runs. For Windows VMs it comes at the end.
 - **What the AI looks at goes to the company that runs it.** PDC takes out the passwords and keys it recognises, but it can't know them all.
 
 To connect an app, open **MCP** in the sidebar, turn it on and press **Connect an app…**.

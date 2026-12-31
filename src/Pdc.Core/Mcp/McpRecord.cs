@@ -36,14 +36,17 @@ public sealed class McpRecord(string folder)
         return [.. byId.Values.OrderByDescending(e => e.Id)];
     }
 
+    /// <summary>A copy without anything that shouldn't be written to disk.</summary>
+    public static McpEntry Safe(McpEntry e) => new()
+    {
+        Id = e.Id, At = e.At, Finished = e.Finished, App = e.App, Title = AiText.Hide(e.Title), Why = AiText.Hide(e.Why), State = e.State, StepsDone = e.StepsDone,
+        Outcome = AiText.Hide(e.Outcome), WithoutAsking = e.WithoutAsking, Tasks = e.Tasks, Steps = e.Steps.Select(s => s.ForRecord()).ToList(),
+    };
+
     /// <summary>Writes how things stand. A later line for the same number replaces this one.</summary>
     public void Write(McpEntry e)
     {
-        var safe = new McpEntry
-        {
-            Id = e.Id, At = e.At, Finished = e.Finished, App = e.App, Title = AiText.Hide(e.Title), Why = AiText.Hide(e.Why), State = e.State, StepsDone = e.StepsDone,
-            Outcome = AiText.Hide(e.Outcome), WithoutAsking = e.WithoutAsking, Tasks = e.Tasks, Steps = e.Steps.Select(s => s.ForRecord()).ToList(),
-        };
+        var safe = Safe(e);
         try
         {
             Directory.CreateDirectory(folder);

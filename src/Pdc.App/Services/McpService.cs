@@ -39,7 +39,12 @@ public sealed class McpService : IMcpWorld
     private bool? _hasKey;
 
     /// <summary>Kept here, so a conversation carries on while you look at another page.</summary>
-    public AskPdc Chat => field ??= new AskPdc(Host, () => CredentialStore.Read(KeyTarget), () => Model);
+    public AskPdc Chat => field ??= new AskPdc(Host, () => CredentialStore.Read(KeyTarget), () => Model, chats: _chats, server: () => _state.Profile is { } p ? ServerOf(p) : null);
+    private readonly AskChats _chats = new(Path.Combine(PdcPaths.DataDir, "mcp", "chats"));
+    /// <summary>With the address, so a connection that's pointed at another server doesn't bring its chats along.</summary>
+    private static string ServerOf(ServerProfile p) => $"{p.Id}|{p.Host}|{p.Port}".ToLowerInvariant();
+    /// <summary>For a connection the user removes.</summary>
+    public void ForgetChats(ServerProfile p) => _chats.DeleteFor(ServerOf(p));
     /// <summary>Used from the next message on, in the same chat.</summary>
     public AskModel Model
     {
@@ -61,6 +66,7 @@ public sealed class McpService : IMcpWorld
         _window = window;
         _notifier.Clicked += () => _ui.TryEnqueue(() => DockerUi.Safely(Open));
         _clock.Start();
+        _ = Task.Run(() => _chats.Prune(DateTimeOffset.Now));
         _pipe.Listen(Host.Settings.On);
         // Kept in step with PDC, for apps that were connected before an update.
         if (Host.Settings.On) _ = Task.Run(() => { try { PlaceBridge(); } catch (Exception ex) { Log.Write($"MCP: {ex.Message}"); } });
@@ -150,21 +156,21 @@ public sealed class McpService : IMcpWorld
     public Task<(string Private, string Public)> MakeKeyAsync() => DockerSsh.MakeKeyAsync(_state.Tools.SshKeygen);
     public Task<CloudBootOutput> WatchBootAsync(Guest vm, TimeSpan patience, CancellationToken ct) => BootWatcher.WatchAsync(_state.Client!, vm, patience, ct);
 
-    public async Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, CancellationToken ct)
+    public async Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, Action<string>? onLine, CancellationToken ct)
     {
         // The key is only on disk while the command runs, in a folder only this user can open.
         var ssh = new DockerSsh(m, _state.Tools.Ssh, Path.Combine(PdcPaths.DataDir, "mcp", "ssh"));
         try
         {
             ssh.Prepare(privateKey);
-            var r = await ssh.RunAsync(command, input, patience, null, ct);
+            var r = await ssh.RunAsync(command, input, patience, onLine, ct);
             if (r.Ok) ssh.LearnHostKeys();
             return r;
         }
         finally { ssh.Forget(); }
     }
 
-    public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, CancellationToken ct) => LxcRun.RunAsync(_state.Client!, g, script, patience, ct);
+    public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, Action<string> live, CancellationToken ct) => LxcRun.RunAsync(_state.Client!, g, script, patience, live, ct);
 
     public IMcpDocker? Docker => _state.Docker is { Session: not null, Stacks: not null, Jobs: not null, Machine: { } m } d ? new Machinery(d, m) : null;
 

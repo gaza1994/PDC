@@ -20,6 +20,8 @@ internal sealed class RequestCard
     private readonly Border _root = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(16, 14, 16, 14) };
     private string _signature = "";
     private bool _rejecting;
+    private readonly Dictionary<int, OutputBox> _boxes = [];
+    private int _printed = -1;
     private EntryState? _drawn;
 
     /// <summary>When cards last moved. A click just after that was meant for whatever was there before.</summary>
@@ -68,12 +70,18 @@ internal sealed class RequestCard
     public void Update()
     {
         var sig = $"{_e.State}|{_e.StepsDone}|{_e.Doing}|{_e.Checking}|{_e.ChangedSince}|{_rejecting}|{(_e.State == EntryState.Waiting ? MinutesLeft : 0)}|{McpHost.Signature(_e.Steps)}";
-        if (sig == _signature) return;
+        if (sig == _signature)
+        {
+            // More was printed: only its box changes, so a scroll or a selection elsewhere stays.
+            if (_e.PrintedTimes != _printed && Enumerable.Range(0, _e.Steps.Count).All(i => !HasOutput(_e, i) || _boxes.ContainsKey(i))) { Print(); return; }
+            if (_e.PrintedTimes == _printed) return;
+        }
         _signature = sig;
         if (_drawn != _e.State || _e.ChangedSince) Moved = Environment.TickCount64;
         _drawn = _e.State;
         // The box is used again, so it has to be let go of first.
         if (_reason.Parent is Panel p) p.Children.Remove(_reason);
+        foreach (var b in _boxes.Values) if (b.View.Parent is Panel q) q.Children.Remove(b.View);
         _root.BorderBrush = _e.State == EntryState.Waiting ? Rgb(0x6E4517) : Ui.Brush("PdcBorderBrush");
         var body = new StackPanel { Spacing = 11 };
 
@@ -95,14 +103,25 @@ internal sealed class RequestCard
 
         if (_e is { ChangedSince: true, State: EntryState.Waiting })
             body.Children.Add(Ui.Banner("Something changed since this was asked, so it wasn't done. These are the details now. Approve again if they're still right."));
-        body.Children.Add(Steps(_e));
+        body.Children.Add(Steps(_e, i => { if (!_boxes.TryGetValue(i, out var b)) _boxes[i] = b = new OutputBox(); return b; }));
+        _printed = _e.PrintedTimes;
         if (_e.Why.Length > 0) body.Children.Add(WhyBox(_e));
         body.Children.Add(Foot());
         _root.Child = body;
     }
 
-    /// <summary>Every step with every setting.</summary>
-    public static FrameworkElement Steps(McpEntry e)
+    private static bool Now(McpEntry e, int step) => e.State == EntryState.Running && step == e.StepsDone;
+    // A script gets its box straight away, so it's clear where the output will be.
+    private static bool HasOutput(McpEntry e, int step) => (step < e.Printed.Count && e.Printed[step].Length > 0) || (Now(e, step) && e.Steps[step].Tool is ("run_in_vm" or "run_in_container"));
+
+    private void Print()
+    {
+        _printed = _e.PrintedTimes;
+        foreach (var (i, b) in _boxes) b.Set(_e.Output(i), Now(_e, i));
+    }
+
+    /// <summary>Every step with every setting, and what it printed.</summary>
+    public static FrameworkElement Steps(McpEntry e, Func<int, OutputBox>? boxes = null)
     {
         var all = new StackPanel { Spacing = 14 };
         for (var i = 0; i < e.Steps.Count; i++)
@@ -159,6 +178,12 @@ internal sealed class RequestCard
             foreach (var w in s.Warnings)
                 panel.Children.Add(new Border { Background = Rgb(0x3A2220), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 12, 8), Child = new TextBlock { Text = w, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Rgb(0xFFB4AC) } });
             foreach (var n in s.Notes) panel.Children.Add(Ui.Label(n, 12));
+            if (HasOutput(e, i))
+            {
+                var box = boxes?.Invoke(i) ?? new OutputBox();
+                box.Set(e.Output(i), Now(e, i));
+                panel.Children.Add(box.View);
+            }
             if (e.Steps.Count > 1 && i > 0) all.Children.Add(new Border { Height = 1, Background = Ui.Brush("PdcBorderBrush") });
             all.Children.Add(panel);
         }

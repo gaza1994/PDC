@@ -65,6 +65,14 @@ public sealed class McpEntry
     [JsonIgnore] public string Doing { get; set; } = "";
     /// <summary>What the AI gets back. Only kept while PDC is open, because it can have anything in it.</summary>
     [JsonIgnore] public string Result { get; set; } = "";
+    /// <summary>
+    /// What each step's commands have printed, by step. Shown to the user, and kept with a chat, but never in the
+    /// record. Use <see cref="Output"/>, which leaves out secrets.
+    /// </summary>
+    [JsonIgnore] public List<string> Printed { get; set; } = [];
+    public string Output(int step) => step < Printed.Count ? AiText.Hide(Printed[step]) : "";
+    [JsonIgnore] public int PrintedTimes { get; internal set; }
+
     /// <summary>The details were different when the user approved, so they're asked again.</summary>
     [JsonIgnore] public bool ChangedSince { get; set; }
     [JsonIgnore] internal List<(string Tool, System.Text.Json.Nodes.JsonObject Args)> Asked { get; set; } = [];

@@ -2,7 +2,7 @@
 
 Goal: ask an AI app for something ("make me a Debian VM with nginx on it") and have PDC do it, once you've seen exactly what will happen and approved it in PDC. It's optional and off until you turn it on.
 
-**Status:** all four parts are built and tried on the demo server with a real MCP client. Still to do: a try on a real host with throwaway guests, with Claude's own apps, and the chat with a real API key.
+**Status:** all four parts are built and tried on the demo server with a real MCP client. Ask PDC has also been used on a real host, with a real key and throwaway guests. Still to do: a try with Claude's own apps.
 
 **Read with:** the MCP mockup in the PDC redesign canvas. Names and numbers in it are made up.
 
@@ -83,6 +83,14 @@ They call the same code as PDC's buttons, so the same checks and warnings apply.
 - **`create_vm` installs the guest agent.** Cloud images come without it, and `run_in_vm` needs it. PDC signs in once over SSH with a key made for that VM, installs it, and takes the key out again.
 - **`run_in_container` goes through the host's shell**, because PVE has no API for it. PDC types a fixed `pct exec` line and the script travels as base64, so nothing in it can reach the host. PDC hangs up when it sees the end mark, and never types `exit`: the node drops output still on its way when a shell ends. It needs PDC to be signed in as root@pam.
 
+## What commands print
+
+The card shows it while the command runs, and keeps it afterwards. It isn't in the record, so for requests from other apps it's gone when PDC closes. Ask PDC keeps it with the chat.
+
+- **LXC containers, Docker stacks and new containers:** a few times a second.
+- **Linux VMs:** about every 1.5 seconds. The guest agent only gives output once a script ends, so PDC keeps it in a file in `/tmp` that only root can read, and reads that. The file goes when the script ends. If it can't be made or read, the output comes at the end.
+- **Windows VMs:** at the end.
+
 ## Ask PDC, the chat
 
 - It uses Claude through the Claude API, with each person's own key, and they pay for what they use. The default is Claude Haiku 5.5 (`claude-haiku-5-5`), and Claude Sonnet 5.6 and Claude Opus 5.6 are under **Model**. The list and its December 2026 prices are in `AskModel.All`, and in the README. A change of model counts from the next message, in the same chat.
@@ -91,7 +99,9 @@ They call the same code as PDC's buttons, so the same checks and warnings apply.
 - Requests appear in the chat as the same cards, and in the feed. Claude waits until they're answered.
 - **Stop** takes back a request that's waiting. One that was approved carries on.
 - If Claude's safety checks turn a question down, the API may let another Claude model answer it. Haiku has no such stand-in, so its answer is final.
-- The conversation is gone when PDC closes or signs out. The feed keeps what was asked for.
+- Answers can have headings, lists, tables, code with a **Copy** button, and links. A link always shows its full address.
+- **Chats** lists the last 20 for this server. They're kept for 30 days after they were last used, in `%LOCALAPPDATA%\PDC\mcp\chats`, encrypted for the Windows account. Each can be deleted, or all at once, and forgetting a connection deletes its chats. That only covers this PC, not what Anthropic keeps.
+- PDC opens on a new chat, because carrying on sends the whole chat again. A reopened chat is told how long it's been and to look again before changing anything, and a request that was never answered can't be approved any more.
 
 ## Privacy and tricks
 

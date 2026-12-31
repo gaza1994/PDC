@@ -11,9 +11,13 @@ namespace Pdc.Core.Mcp;
 public sealed record PlannedStep(ShownStep Show, ToolGroup Group, Func<McpRun, CancellationToken, Task<string>> Run);
 
 /// <summary>What a step reports while it works.</summary>
-public sealed class McpRun(Action<string> say, Action<string> task)
+public sealed class McpRun(Action<string> say, Action<string> task, Action<string, bool> print)
 {
     public void Say(string doing) => say(doing);
+    /// <summary>All of what a command has printed so far.</summary>
+    public void Printed(string all) => print(all, false);
+    /// <summary>One more line a command printed.</summary>
+    public void Line(string line) { say(line); print(line, true); }
     /// <summary>A PVE task it started.</summary>
     public void Task(string upid) => task(upid);
 }
@@ -252,13 +256,13 @@ public sealed partial class McpPlanner(IMcpWorld world)
         for (var i = 0; i < 30 && !r.Ok; i++)
         {
             if (i > 0) await Task.Delay(Pause, ct);
-            r = await world.SshAsync(m, key.Private, "true", null, TimeSpan.FromSeconds(20), ct);
+            r = await world.SshAsync(m, key.Private, "true", null, TimeSpan.FromSeconds(20), null, ct);
         }
         if (!r.Ok) throw Left($"PDC couldn't connect to it at {m.Address}: {r.Last}.");
         run.Say("Waiting for it to finish setting itself up");
-        await world.SshAsync(m, key.Private, "cloud-init status --wait", null, TimeSpan.FromMinutes(5), ct);
+        await world.SshAsync(m, key.Private, "cloud-init status --wait", null, TimeSpan.FromMinutes(5), null, ct);
         run.Say("Installing the guest agent");
-        r = await world.SshAsync(m, key.Private, DockerScripts.RunAsRoot, AgentScript(user, key.Public.Split(' ')[1]), TimeSpan.FromMinutes(10), ct);
+        r = await world.SshAsync(m, key.Private, DockerScripts.RunAsRoot, AgentScript(user, key.Public.Split(' ')[1]), TimeSpan.FromMinutes(10), l => run.Line(l), ct);
         if (!r.Ok) throw Left($"installing the guest agent failed: {r.Last}.");
         for (var i = 0; i < 20; i++)
         {
@@ -270,6 +274,8 @@ public sealed partial class McpPlanner(IMcpWorld world)
 
     /// <summary>How long to wait between tries. Tests set it to zero.</summary>
     public TimeSpan Pause { get; init; } = TimeSpan.FromSeconds(3);
+    /// <summary>How often to read what a script in a VM has printed so far.</summary>
+    private static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(1.5);
 
     // The key goes whether or not the install worked. Rocky and Alma ship an agent that refuses to run commands.
     internal static string AgentScript(string user, string key) => $$"""
@@ -606,19 +612,21 @@ public sealed partial class McpPlanner(IMcpWorld world)
         return new(new(tool, StepKind.Run, $"a script in {What(g)}")
         {
             VmId = g.VmId, Texts = [new("The script", AiText.Visible(script), Private: false)],
-            Rows = [Row("Runs as", windows ? "SYSTEM, in PowerShell" : "root", true), Row("Given up on after", $"{minutes} minute{(minutes == 1 ? "" : "s")}", a.Has("timeout_minutes")), Row("What it prints", "Goes to the AI", true)],
+            Rows = [Row("Runs as", windows ? "SYSTEM, in PowerShell" : "root", true), Row("Given up on after", $"{minutes} minute{(minutes == 1 ? "" : "s")}", a.Has("timeout_minutes")), Row("What it prints", "Shown here, and goes to the AI", true)],
         }, ToolGroup.Run, async (run, c) =>
         {
-            run.Say($"Running the script in {What(g)}");
+            run.Say($"Running the script in {What(g)}{(windows ? ". Windows only sends what it prints at the end" : "")}");
             var patience = TimeSpan.FromMinutes(minutes);
             int? code;
             string said;
-            if (lxc) (code, said) = await world.RunInLxcAsync(g, script, patience, c);
+            if (lxc) (code, said) = await world.RunInLxcAsync(g, script, patience, run.Printed, c);
             else
             {
-                var r = await Client.AgentExecAsync(g, windows ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script] : ["/bin/sh", "-c", script], patience, c);
+                var r = windows ? await Client.AgentExecAsync(g, ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], patience, c)
+                    : await VmRun.RunAsync(Client, g, script, patience, run.Printed, LiveEvery, c);
                 (code, said) = (r.Exited ? r.ExitCode ?? 0 : null, (r.Output + (r.Error.Trim().Length > 0 ? "\n" + r.Error : "") + (r.Truncated ? "\n(there was more)" : "")).Trim());
             }
+            if (said.Length > 0) run.Printed(said);
             if (code is null) throw new McpProblem($"The script was still going after {minutes} minutes, so PDC stopped waiting. It may still be running.", McpLook.Log(said));
             return code == 0 ? $"It worked. {McpLook.Log(said)}" : throw new McpProblem($"The script ended with exit code {code}.", McpLook.Log(said));
         });
