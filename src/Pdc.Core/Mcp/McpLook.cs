@@ -114,6 +114,7 @@ public sealed class McpLook(IMcpWorld world)
             o["addresses"] = Texts(await Client.GetGuestIpv4Async(live, ct));
             if (g.Type == GuestType.Qemu) o["guest_agent"] = await Client.GetAgentInfoAsync(live, ct) is { } i ? $"answering, {i.OsName}" : "not answering, so run_in_vm won't work";
         }
+        else if (g.Type == GuestType.Qemu) o["guest_agent"] = "not known while it's off. A job can start it and then use run_in_vm, which waits for it";
         o["settings"] = new JsonObject(cfg.Where(c => !NotSettings.Contains(c.Key) && !c.Key.StartsWith("lxc.environment", StringComparison.Ordinal)).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => KeyValuePair.Create(c.Key, (JsonNode?)AiText.Hide(c.Value))));
         if (cfg.GetValueOrDefault("description") is { Length: > 0 } notes) o["notes"] = AiText.Hide(notes);
         if (await Try(() => Client.GetPendingAsync(g, ct)) is { Count: > 0 } pending)

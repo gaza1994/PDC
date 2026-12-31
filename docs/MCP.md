@@ -81,6 +81,7 @@ A request with several steps follows the strictest of them. A compose file count
 They call the same code as PDC's buttons, so the same checks and warnings apply.
 
 - **`create_vm` installs the guest agent.** Cloud images come without it, and `run_in_vm` needs it. PDC signs in once over SSH with a key made for that VM, installs it, and takes the key out again.
+- **`run_in_vm` can follow a start in the same job.** A VM that's off can't answer for its guest agent, so the plan checks its settings instead, and the step waits up to 5 minutes for the agent.
 - **`run_in_container` goes through the host's shell**, because PVE has no API for it. PDC types a fixed `pct exec` line and the script travels as base64, so nothing in it can reach the host. PDC hangs up when it sees the end mark, and never types `exit`: the node drops output still on its way when a shell ends. It needs PDC to be signed in as root@pam.
 
 ## What commands print

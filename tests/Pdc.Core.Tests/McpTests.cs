@@ -25,7 +25,7 @@ public sealed partial class McpTests : IDisposable
         public int? DockerVm;
         public List<(string Command, string? Input)> Ssh = [];
         public Func<string, string, LxcRunResult> Lxc = (_, _) => new(0, "hello");
-        public string WebStatus = "running", NextId = "105", TaskResult = "OK", WebConfig = """{"name":"web","cores":2,"memory":"2048","digest":"d1","scsi0":"fast:vm-101-disk-0,size=20G","description":"old notes","cipassword":"hunter2","ostype":"l26"}""";
+        public string WebStatus = "running", NextId = "105", TaskResult = "OK", WebConfig = """{"name":"web","cores":2,"memory":"2048","digest":"d1","scsi0":"fast:vm-101-disk-0,size=20G","description":"old notes","cipassword":"hunter2","ostype":"l26","agent":"enabled=1,fstrim_cloned_disks=1"}""";
         public string Snapshots = """[{"name":"clean","snaptime":1700000000,"description":"fresh"},{"name":"current"}]""";
         public bool Agent = true;
 
@@ -277,10 +277,43 @@ public sealed partial class McpTests : IDisposable
         Assert.Equal(2, h.Waiting.Count());
         // A job follows its strictest step.
         await h.CallAsync(_app, "propose_job", A(new { title = "t", reason = "r", steps = new object[] { new { tool = "start_guest", arguments = new { guest = "off" } }, new { tool = "run_in_vm", arguments = new { guest = "off", script = "id" } } } }), Ct);
-        Assert.Equal(EntryState.Waiting, h.Entries[0].State);
+        Assert.Equal((EntryState.Waiting, 2), (h.Entries[0].State, h.Entries[0].Steps.Count));
     }
 
     // ---------------------------------------------------------------- what the steps do
+
+    [Fact]
+    public async Task Starts_a_vm_waits_for_it_and_runs_a_script_as_one_job()
+    {
+        var w = new World { Agent = false, WebConfig = """{"ostype":"win11","agent":"1"}""" };
+        var asks = 0;
+        w.H.On("GET", Api + "nodes/pve1/qemu/103/agent/get-osinfo", _ => ++asks > 3 ? (HttpStatusCode.OK, """{"data":{"result":{"pretty-name":"Windows Server 2025"}}}""") : (HttpStatusCode.InternalServerError, """{"data":null}"""));
+        var h = Host(w);
+        var job = A(new { title = "t", reason = "r", steps = new object[] { new { tool = "start_guest", arguments = new { guest = "off" } }, new { tool = "run_in_vm", arguments = new { guest = "off", script = "Get-Date" } } } });
+        var (text, error) = await h.CallAsync(_app, "propose_job", job, Ct);
+        Assert.False(error, text);
+        Assert.Equal(0, asks); // it's off, so there's nothing to ask yet
+        Assert.Contains(h.Entries[0].Steps[1].Rows, r => r.Value == "SYSTEM, in PowerShell");
+        await Yes(h, h.Entries[0]);
+        Assert.Equal((EntryState.Done, ""), (h.Entries[0].State, h.Entries[0].Outcome));
+        Assert.Equal(4, asks);
+        Assert.Contains("Get-Date", w.Body("POST", "nodes/pve1/qemu/103/agent/exec"));
+
+        // It never answers: the script isn't sent, and it says what to do.
+        asks = -1000;
+        var before = w.H.Requests.Count(r => r.Request.RequestUri!.AbsolutePath.EndsWith("agent/exec"));
+        await h.CallAsync(_app, "propose_job", job, Ct);
+        await Yes(h, h.Entries[0]);
+        Assert.Equal(EntryState.Failed, h.Entries[0].State);
+        Assert.Contains("qemu-guest-agent", h.Entries[0].Outcome);
+        Assert.Equal(before, w.H.Requests.Count(r => r.Request.RequestUri!.AbsolutePath.EndsWith("agent/exec")));
+
+        // Turned off in its settings: no point in starting it.
+        w.WebConfig = """{"ostype":"l26"}""";
+        (text, error) = await h.CallAsync(_app, "propose_job", job, Ct);
+        Assert.True(error);
+        Assert.Contains("turned off in the settings", text);
+    }
 
     [Fact]
     public async Task Makes_a_vm_and_runs_a_script_in_it_as_one_job()

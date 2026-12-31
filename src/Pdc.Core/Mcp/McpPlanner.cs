@@ -36,6 +36,8 @@ public sealed partial class McpPlanner(IMcpWorld world)
     {
         public required List<Guest> Guests { get; init; }
         public HashSet<int> New { get; } = [];
+        /// <summary>What a new guest is a copy of.</summary>
+        public Dictionary<int, Guest> CopyOf { get; } = [];
         public void Set(Guest g) { Guests.RemoveAll(x => x.VmId == g.VmId); Guests.Add(g); }
     }
 
@@ -369,6 +371,7 @@ public sealed partial class McpPlanner(IMcpWorld world)
         if (linked && a.Has("storage")) throw new McpProblem("A linked copy stays on the template's storage. Leave out \"storage\".");
         var storage = a.Str("storage") is { } s ? (await StorageAsync(g.Node, s, g.Type == GuestType.Lxc ? "rootdir" : "images", (int)(g.MaxDisk >> 30), ct)).Storage : null;
         var id = await NextIdAsync(f, ct);
+        f.CopyOf[id] = f.CopyOf.GetValueOrDefault(g.VmId, g);
         f.Set(g with { VmId = id, Name = name, IsTemplate = false, Status = start ? "running" : "stopped", Lock = "" });
         return new(new("clone_guest", StepKind.Create, $"{(g.Type == GuestType.Lxc ? "container" : "VM")} {name}")
         {
@@ -593,6 +596,22 @@ public sealed partial class McpPlanner(IMcpWorld world)
 
     // ---------------------------------------------------------------- run
 
+    private static bool AgentOn(IReadOnlyDictionary<string, string> cfg) =>
+        cfg.GetValueOrDefault("agent", "").Split(',').Any(x => x.Trim() is "1" or "enabled=1");
+
+    /// <summary>An earlier step may have only just started it, and it takes a while to get going.</summary>
+    private async Task WaitForAgentAsync(McpRun run, Guest g, CancellationToken ct)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 100 && waited.Elapsed < TimeSpan.FromMinutes(5); i++)
+        {
+            if (await Client.GetAgentInfoAsync(g with { Status = "running" }, ct) is not null) return;
+            run.Say($"Waiting for {What(g)} to be ready");
+            await Task.Delay(Pause, ct);
+        }
+        throw new McpProblem($"The guest agent in {g.Name} didn't answer within 5 minutes, so the script wasn't run. Either it's still starting, or the user needs to install qemu-guest-agent in it.");
+    }
+
     private async Task<PlannedStep> RunInAsync(string tool, ToolArgs a, Future f, CancellationToken ct)
     {
         var g = await FindAsync(a, f, ct);
@@ -604,10 +623,19 @@ public sealed partial class McpPlanner(IMcpWorld world)
         if (script.Length > 60_000) throw new McpProblem("That script is too long. Keep it under 60,000 characters.");
         var minutes = a.Int("timeout_minutes") ?? 10;
         var windows = false;
-        if (!lxc && !f.New.Contains(g.VmId))
+        // One that an earlier step makes from an image is Linux and gets the agent. A copy is like what it was copied from.
+        var like = f.New.Contains(g.VmId) ? f.CopyOf.GetValueOrDefault(g.VmId) : g;
+        if (!lxc && like is not null)
         {
-            windows = (await Client.GetConfigAsync(g, ct)).GetValueOrDefault("ostype", "").StartsWith('w');
-            if (await Client.GetAgentInfoAsync(g, ct) is null) throw new McpProblem($"The guest agent in {g.Name} isn't answering, so PDC can't run anything in it. The user needs to install qemu-guest-agent in it first.");
+            var cfg = await Client.GetConfigAsync(like, ct);
+            windows = cfg.GetValueOrDefault("ostype", "").StartsWith('w');
+            // While it's off nothing can answer, so all there is to go on is its settings. The step waits for the agent.
+            var on = like == g && (await Client.GetGuestsAsync(ct)).Any(x => x.VmId == g.VmId && x.IsRunning);
+            if (!on)
+            {
+                if (!AgentOn(cfg)) throw new McpProblem($"The guest agent is turned off in the settings of {like.Name}, so PDC can't run anything in {(like == g ? "it" : "a copy of it")}. The user needs to turn it on under Options and have qemu-guest-agent installed in it.");
+            }
+            else if (await Client.GetAgentInfoAsync(g, ct) is null) throw new McpProblem($"The guest agent in {g.Name} isn't answering, so PDC can't run anything in it. The user needs to install qemu-guest-agent in it first.");
         }
         return new(new(tool, StepKind.Run, $"a script in {What(g)}")
         {
@@ -615,6 +643,7 @@ public sealed partial class McpPlanner(IMcpWorld world)
             Rows = [Row("Runs as", windows ? "SYSTEM, in PowerShell" : "root", true), Row("Given up on after", $"{minutes} minute{(minutes == 1 ? "" : "s")}", a.Has("timeout_minutes")), Row("What it prints", "Shown here, and goes to the AI", true)],
         }, ToolGroup.Run, async (run, c) =>
         {
+            if (!lxc) await WaitForAgentAsync(run, g, c);
             run.Say($"Running the script in {What(g)}{(windows ? ". Windows only sends what it prints at the end" : "")}");
             var patience = TimeSpan.FromMinutes(minutes);
             int? code;
