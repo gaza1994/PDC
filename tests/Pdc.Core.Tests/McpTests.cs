@@ -9,7 +9,7 @@ using Pdc.Core.Models;
 
 namespace Pdc.Core.Tests;
 
-public sealed class McpTests : IDisposable
+public sealed partial class McpTests : IDisposable
 {
     private const string Api = "/api2/json/";
     private const string Upid = "UPID:pve1:0001:0002:0003:x:105:root@pam:";
@@ -384,6 +384,20 @@ public sealed class McpTests : IDisposable
         Assert.Empty(new McpRecord(_dir).Load(_clock.At));
     }
 
+    [Fact]
+    public async Task Signing_in_elsewhere_stops_the_rest_of_a_job()
+    {
+        var w = new World();
+        var h = Host(w);
+        await h.CallAsync(_app, "propose_job", A(new { title = "t", reason = "r", steps = new object[] {
+            new { tool = "run_in_container", arguments = new { guest = "dns", script = "id" } }, new { tool = "stop_guest", arguments = new { guest = "web" } } } }), Ct);
+        w.Lxc = (_, _) => { w.Client = new World().Client; return new(0, ""); };
+        await Yes(h, h.Entries[0]);
+        Assert.Equal((EntryState.Failed, 1), (h.Entries[0].State, h.Entries[0].StepsDone));
+        Assert.Contains("another host", h.Entries[0].Outcome);
+        Assert.Equal("running", w.WebStatus);
+    }
+
     // ---------------------------------------------------------------- pieces
 
     [Theory]
@@ -429,6 +443,23 @@ public sealed class McpTests : IDisposable
         Assert.DoesNotContain("PDCB" + mark, typed);
         Assert.DoesNotContain("$(id)", typed);
         Assert.All(typed.Split('\n'), l => Assert.True(l.Length < 1000));
+    }
+
+    [Theory]
+    [InlineData("echo \"it's $((1+2))\"; echo oops >&2; exit 4", 4, "it's 3\noops")]
+    [InlineData("cat; echo 'PDCEND'\necho end", 0, "PDCEND\nend")] // nothing on standard input, and no way out of the wrapping
+    public async Task What_is_typed_works_in_a_real_shell(string script, int code, string output)
+    {
+        const string sh = @"C:\Program Files\Git\bin\sh.exe";
+        Assert.SkipUnless(File.Exists(sh), "needs Git's sh");
+        // Stands in for pct: checks the number, then runs the rest here.
+        const string pct = "pct() { [ \"$1 $2 $3\" = 'exec 102 --' ] || return 99; shift 3; \"$@\"; }\n";
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(sh) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+        var err = p.StandardError.ReadToEndAsync(Ct);
+        await p.StandardInput.WriteAsync((pct + LxcRun.Typed(102, script + "\n" + new string('#', 3000), "abc")).AsMemory(), Ct);
+        p.StandardInput.Close();
+        Assert.Equal(new LxcRunResult(code, output), LxcRun.Read(await p.StandardOutput.ReadToEndAsync(Ct), "abc"));
+        await err;
     }
 
     [Fact]

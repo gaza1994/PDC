@@ -18,6 +18,8 @@ public sealed partial class MainWindow
 {
     private string _navKey = "home";
     private object? _navArg;
+    /// <summary>The page that is open, as Navigate knows it.</summary>
+    public string Showing => _navKey;
     private string _navSignature = "";
     private CommandPalette? _palette;
 
@@ -30,7 +32,8 @@ public sealed partial class MainWindow
         var guests = state.Guests.OrderBy(g => g.IsTemplate).ThenBy(g => g.VmId).ToList();
         var running = state.Tasks.Count(t => t.IsRunning && !AppState.IsConsoleTask(t.Type));
         // Only redraw when something the sidebar shows has changed, so it doesn't flicker every refresh.
-        var sig = $"{_navKey}|{_navArg}|{running}|{DockerCount()}|{(OnDocker ? string.Join(",", state.Docker.Containers.Select(c => $"{c.Name}:{c.Service}:{c.Stack}:{c.State}:{c.Failed}").Concat(state.Docker.AllStacks.Select(s => s.Name))) : "")}|" +
+        var waiting = state.Mcp.NeedsAnswer;
+        var sig = $"{_navKey}|{_navArg}|{running}|{waiting}|{DockerCount()}|{(OnDocker ? string.Join(",", state.Docker.Containers.Select(c => $"{c.Name}:{c.Service}:{c.Stack}:{c.State}:{c.Failed}").Concat(state.Docker.AllStacks.Select(s => s.Name))) : "")}|" +
                   string.Join(",", guests.Select(g => $"{g.VmId}:{g.Name}:{g.Status}:{g.Lock}:{g.Node}:{state.RunningTaskFor(g.VmId) is not null}")) + "|" +
                   string.Join(",", state.Nodes.Select(n => $"{n.Name}:{n.Status}:{(int)(n.Cpu * 100)}:{(int)Fmt.Percent(n.Mem, n.MaxMem)}"));
         if (sig == _navSignature) return;
@@ -58,6 +61,7 @@ public sealed partial class MainWindow
         Item("backups", "\uE74E", "Backups");
         Item("activity", "\uE9D9", "Activity", count: running > 0 ? $"{running} running" : null);
         Item("datacenter", "\uE912", "Datacenter settings");
+        Item("mcp", "\uE99A", "MCP", count: waiting > 0 ? waiting.ToString() : null, selected: _navKey is "mcp" or "ask", badge: true);
         Item("settings", "\uE713", "App settings");
 
         NodeStatusPanel.Children.Clear();
@@ -136,7 +140,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A top-level sidebar entry. expanded: null = no chevron, true = open (down), false = closed.</summary>
-    private void Item(string key, string glyph, string text, string? count = null, bool? expanded = null, bool? selected = null)
+    private void Item(string key, string glyph, string text, string? count = null, bool? expanded = null, bool? selected = null, bool badge = false)
     {
         var on = selected ?? _navKey == key;
         var grid = new Grid { ColumnSpacing = 10 };
@@ -150,8 +154,15 @@ public sealed partial class MainWindow
         if (count is not null)
         {
             var c = new TextBlock { Text = count, FontSize = 11, FontFamily = (FontFamily)Application.Current.Resources["PdcMonoFont"], Foreground = Res("PdcTextSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(c, 2);
-            grid.Children.Add(c);
+            FrameworkElement shown = c;
+            if (badge)
+            {
+                // Something wants an answer, so it stands out.
+                (c.Foreground, c.FontWeight, c.HorizontalAlignment) = (Res("PdcBgBrush"), FontWeights.Bold, HorizontalAlignment.Center);
+                shown = new Border { Child = c, Background = Res("PdcAccentBrush"), CornerRadius = new CornerRadius(9), MinWidth = 18, Padding = new Thickness(5, 1, 5, 1), VerticalAlignment = VerticalAlignment.Center };
+            }
+            Grid.SetColumn(shown, 2);
+            grid.Children.Add(shown);
         }
         NavPanel.Children.Add(NavButton(grid, on, new Thickness(10, 8, 10, 8), () => Navigate(key)));
     }

@@ -51,7 +51,7 @@ public static partial class GuestDialogs
 
     private static int I(NumberBox n) => double.IsNaN(n.Value) ? 0 : (int)n.Value;
 
-    private static string? DefaultSshKey()
+    internal static string? DefaultSshKey()
     {
         var ssh = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
         foreach (var name in new[] { "id_ed25519.pub", "id_ecdsa.pub", "id_rsa.pub" })

@@ -251,8 +251,43 @@ def boot_lines():
     yield "\r\ndocker login: "
 
 
-def serve_console(handler):
-    """The websocket behind PVE's serial console: says OK, then what a new Debian VM prints."""
+def read_frame(sock):
+    """The text of one message from the client."""
+    def take(n):
+        b = b""
+        while len(b) < n:
+            more = sock.recv(n - len(b))
+            if not more:
+                raise OSError("closed")
+            b += more
+        return b
+    head = take(2)
+    size = head[1] & 127
+    if size > 125:
+        size = int.from_bytes(take(2 if size == 126 else 8), "big")
+    mask = take(4)
+    if head[0] & 15 == 8:
+        raise OSError("closed")
+    return bytes(c ^ mask[i % 4] for i, c in enumerate(take(size))).decode()
+
+
+def host_shell(sock, send):
+    """The host's shell. It only knows the lines PDC types to run a script in a container, and doesn't run it."""
+    send("Linux pve1 (demo)\r\nroot@pve1:~# ")
+    while True:
+        text = read_frame(sock).split(":", 2)[-1]
+        send(text.replace("\r", "\r\n"))
+        m = re.search(r"PDCB (\w+);.*pct exec (\d+)", text)
+        if m:
+            time.sleep(1.5)
+            send(f"\r\nPDCB{m[1]}\r\n")
+            send(f"Demo server: this would have run in container {m[2]}.\r\n")
+            send(f"\r\nPDCE{m[1]}:0:\r\nlogout\r\n")
+            return
+
+
+def serve_console(handler, shell=False):
+    """The websocket behind PVE's consoles: says OK, then what a new Debian VM prints on its serial port."""
     accept = base64.b64encode(hashlib.sha1((handler.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
     handler.send_response(101)
     for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", accept), ("Sec-WebSocket-Protocol", "binary")):
@@ -267,8 +302,10 @@ def serve_console(handler):
         handler.wfile.write(head + b)
         handler.wfile.flush()
     try:
-        handler.connection.recv(4096)  # the login line
+        read_frame(handler.connection)  # the login line
         send("OK")
+        if shell:
+            return host_shell(handler.connection, send)
         for line in boot_lines():
             time.sleep(1.2)
             send(line)

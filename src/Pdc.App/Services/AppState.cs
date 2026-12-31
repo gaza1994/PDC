@@ -36,12 +36,16 @@ public sealed class AppState
     /// <summary>The Docker machine for this connection, if one has been set up.</summary>
     public DockerService Docker { get; }
 
+    /// <summary>What AI apps can see and ask for.</summary>
+    public McpService Mcp { get; }
+
     private AppState()
     {
         Docker = new DockerService(this);
         Settings = Store.Load();
         Tools = ToolLocator.Detect(Settings.RemoteViewerPath, Settings.PreferWindowsTerminal);
         Launcher = new ConsoleLauncher(Tools);
+        Mcp = new McpService(this);
     }
 
     public void SaveSettings()
@@ -53,6 +57,7 @@ public sealed class AppState
 
     public void SetClient(PveClient client)
     {
+        Mcp.SignedOut();
         Docker.Disconnect();
         Client?.Dispose();
         Client = client;
@@ -62,6 +67,7 @@ public sealed class AppState
 
     public void Disconnect()
     {
+        Mcp.SignedOut();
         Docker.Disconnect();
         Client?.Dispose();
         Client = null;

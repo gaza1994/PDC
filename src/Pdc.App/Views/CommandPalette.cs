@@ -279,6 +279,7 @@ internal sealed class CommandPalette
         yield return P("\uE74E", "Backups", "backups, restore, jobs", "backups");
         yield return P("\uE9D9", "Activity", "tasks", "activity");
         yield return P("\uE912", "Datacenter settings", "storage, firewall, users, tokens, notifications, SDN, cluster", "datacenter");
+        yield return P("\uE99A", "MCP", "what AI apps ask for, and what they may do", "mcp");
         yield return P("\uE713", "App settings", "tools, SSH, connections", "settings");
     }
 
@@ -291,6 +292,7 @@ internal sealed class CommandPalette
         yield return C("\uE753", "New VM from cloud image…", "Debian, Ubuntu, Rocky…", null, () => GuestDialogs.CloudImageVmAsync(root));
         yield return C("\uE8C8", "Clone from template…", "", null, () => GuestDialogs.CloneAsync(root, null));
         yield return C("\uE74E", "Back up guests…", "back up now", null, () => GuestDialogs.BackupNowAsync(root, null));
+        yield return C("\uE99A", "Ask PDC…", "say what you want in your own words", null, () => Go("ask", null));
         var docker = _state.Docker;
         if (docker.Session is not null)
         {

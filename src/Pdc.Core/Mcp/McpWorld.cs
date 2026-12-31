@@ -26,9 +26,39 @@ public interface IMcpWorld
     Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, CancellationToken ct);
 }
 
+/// <summary>
+/// The same world for as long as one request takes. If the user signs in to another host or switches
+/// Docker machine half way, the rest of the request stops instead of carrying on over there.
+/// </summary>
+internal sealed class SameWorld(IMcpWorld world) : IMcpWorld
+{
+    private readonly PveClient? _client = world.Client;
+    private string? _docker;
+
+    public PveClient? Client => ReferenceEquals(world.Client, _client) ? _client : throw new McpProblem("PDC was signed out, or signed in to another host, so this stopped.");
+    public IMcpDocker? Docker
+    {
+        get
+        {
+            var d = world.Docker;
+            if (d is not null && (_docker ??= d.Id) != d.Id) throw new McpProblem("PDC was switched to another Docker machine, so this stopped.");
+            return d;
+        }
+    }
+    public string? DockerMachineIn(int vmid) => world.DockerMachineIn(vmid);
+    public string? SshKey => world.SshKey;
+    public Task RefreshAsync() => world.RefreshAsync();
+    public Task<(string Private, string Public)> MakeKeyAsync() => world.MakeKeyAsync();
+    public Task<CloudBootOutput> WatchBootAsync(Guest vm, TimeSpan patience, CancellationToken ct) => world.WatchBootAsync(vm, patience, ct);
+    public Task<CommandResult> SshAsync(DockerMachine m, string privateKey, string command, string? input, TimeSpan patience, CancellationToken ct) => world.SshAsync(m, privateKey, command, input, patience, ct);
+    public Task<LxcRunResult> RunInLxcAsync(Guest g, string script, TimeSpan patience, CancellationToken ct) => world.RunInLxcAsync(g, script, patience, ct);
+}
+
 /// <summary>The Docker machine, through the same code as PDC's Docker pages.</summary>
 public interface IMcpDocker
 {
+    /// <summary>Different for every machine, even two with the same name.</summary>
+    string Id { get; }
     string Machine { get; }
     IReadOnlyList<DockerContainer> Containers { get; }
     IReadOnlyList<DockerStack> Stacks { get; }

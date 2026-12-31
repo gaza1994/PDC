@@ -122,6 +122,9 @@ public sealed class McpHost
     /// <summary>PDC is closing, or signing out.</summary>
     public void EndWaiting(string why) { foreach (var e in Waiting.ToList()) End(e, EntryState.Cancelled, why); }
 
+    /// <summary>The user pressed Stop in the chat box.</summary>
+    public void CancelOwn(string why) { foreach (var e in Waiting.Where(e => e.AppKey == OwnApp.Key && !e.Checking).ToList()) End(e, EntryState.Cancelled, why); }
+
     // ---------------------------------------------------------------- calls
 
     /// <summary>One tool call from an app. Never throws: what went wrong is the answer.</summary>
@@ -146,7 +149,7 @@ public sealed class McpHost
                 _ => await AskAsync(app, [(tool, Without(args, "reason"))], null, a.Str("reason")!, ct),
             };
         }
-        catch (OperationCanceledException) { return ("It was cancelled.", true); }
+        catch (OperationCanceledException) { return ("PDC stopped waiting for this. If it was already approved, it carries on by itself.", true); }
         catch (Exception ex) { return (Explain(ex), true); }
     }
 

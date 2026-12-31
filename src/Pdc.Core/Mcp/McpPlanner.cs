@@ -41,13 +41,22 @@ public sealed partial class McpPlanner(IMcpWorld world)
     internal static readonly IReadOnlyDictionary<string, CloudChoice> CloudImages = ToolCatalog.Images
         .Zip(CloudInit.Images, (n, i) => (n, i)).ToDictionary(x => x.n, x => new CloudChoice(x.i, x.n.Split('-')[0]));
 
-    public async Task<IReadOnlyList<PlannedStep>> PlanAsync(IReadOnlyList<(string Tool, JsonObject Args)> asked, CancellationToken ct = default)
+    public Task<IReadOnlyList<PlannedStep>> PlanAsync(IReadOnlyList<(string Tool, JsonObject Args)> asked, CancellationToken ct = default) =>
+        new McpPlanner(new SameWorld(world)) { Pause = Pause }.PlanHereAsync(asked, ct);
+
+    private async Task<IReadOnlyList<PlannedStep>> PlanHereAsync(IReadOnlyList<(string Tool, JsonObject Args)> asked, CancellationToken ct)
     {
         var f = new Future { Guests = [.. await Client.GetGuestsAsync(ct)] };
         var steps = new List<PlannedStep>();
         foreach (var (tool, args) in asked)
         {
-            try { steps.Add(await StepAsync(tool, new ToolArgs(args), f, ct)); }
+            try
+            {
+                var s = await StepAsync(tool, new ToolArgs(args), f, ct);
+                if (tool is "deploy_stack" or "run_docker_container" || tool.EndsWith("_docker", StringComparison.Ordinal))
+                    s = s with { Show = s.Show with { Rows = [.. s.Show.Rows, Row("Docker machine", _look.Docker.Machine, false)] } };
+                steps.Add(s);
+            }
             catch (McpProblem ex) when (asked.Count > 1) { throw new McpProblem($"Step {steps.Count + 1} ({tool}): {ex.Message}"); }
         }
         return steps;

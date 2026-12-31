@@ -33,6 +33,8 @@
     <ProjectReference Include="..\Pdc.Core\Pdc.Core.csproj" />
     <!-- pdc-term.exe lands next to PDC.exe -->
     <ProjectReference Include="..\Pdc.Term\Pdc.Term.csproj" />
+    <!-- pdc-mcp.exe too: AI apps start it to reach PDC. It has its own copy of a few types, so it's kept apart by name. -->
+    <ProjectReference Include="..\Pdc.Mcp\Pdc.Mcp.csproj" Aliases="bridge" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
