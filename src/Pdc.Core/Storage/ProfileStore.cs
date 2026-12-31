@@ -20,6 +20,10 @@ public sealed class AppSettings
     public List<Docker.DockerMachine> DockerMachines { get; set; } = [];
     /// <summary>Where you're signed in to download private images. The tokens are in Credential Manager.</summary>
     public List<Docker.RegistryAccount> Registries { get; set; } = [];
+    /// <summary>Whether AI apps can use PDC, which ones, and what they may do.</summary>
+    public Mcp.McpSettings Mcp { get; set; } = new();
+    /// <summary>The Claude model Ask PDC uses. Empty: the default one.</summary>
+    public string? AskModel { get; set; }
 }
 
 /// <summary>Settings as JSON in %LOCALAPPDATA%\PDC\settings.json. Holds no secrets.</summary>

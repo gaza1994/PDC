@@ -51,6 +51,8 @@ public sealed partial class PageBanner : Grid
         var grid = new Grid { ColumnSpacing = 18 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 200 });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.ColumnDefinitions.Add(_artColumn);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -87,6 +89,16 @@ public sealed partial class PageBanner : Grid
 
     private void FitArt()
     {
+        // When the buttons don't fit beside the title, they go below it.
+        var below = _actions.ActualWidth > 0 && ActualWidth < 56 + 240 + _actions.ActualWidth + 3 * 18 + 46;
+        if (below != (GetRow(_actions) == 1))
+        {
+            SetRow(_actions, below ? 1 : 0);
+            SetColumn(_actions, below ? 0 : 3);
+            SetColumnSpan(_actions, below ? 4 : 1);
+            _actions.HorizontalAlignment = below ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            _actions.Margin = new Thickness(0, below ? 14 : 0, 0, 0);
+        }
         const double icon = 56, text = 300, art = 234, gaps = 3 * 18, padding = 46;
         var needed = icon + text + art + _actions.ActualWidth + gaps + padding;
         _art.Visibility = ActualWidth >= needed ? Visibility.Visible : Visibility.Collapsed;

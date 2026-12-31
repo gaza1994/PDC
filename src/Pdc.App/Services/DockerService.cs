@@ -474,6 +474,21 @@ public sealed partial class DockerService(AppState state) : IDockerSetupHost
         Raise();
     }
 
+    /// <summary>Runs something on a container, marking it busy. Errors reach the caller.</summary>
+    public async Task WithContainerAsync(DockerContainer c, string action, Func<DockerClient, Task> work)
+    {
+        if (Session is not { } s) throw new InvalidOperationException("Not connected to the Docker machine.");
+        if (!Busy.TryAdd(c.Id, Doing(action))) throw new InvalidOperationException($"Something else is still being done to {c.Name}, so nothing was changed. Try again when that has finished.");
+        Raise();
+        try { await work(s.Client); }
+        finally
+        {
+            Busy.Remove(c.Id);
+            await RefreshContainersAsync();
+            Raise();
+        }
+    }
+
     /// <summary>Runs something on a stack, marking it busy. Errors reach the caller.</summary>
     public async Task WithStackAsync(string name, string action, Func<DockerStacks, Task> work)
     {

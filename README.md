@@ -18,6 +18,7 @@ A Windows desktop control panel for Proxmox VE hosts. Create and manage VMs and 
 - **Hosts:** live CPU, memory, network and load graphs, updates, services, logs, network, disks, certificates and power.
 - **Datacenter:** storage, ISO images and container templates (download from a URL, upload, or the template catalogue), pools, firewall, users and API tokens, notifications and more.
 - **Docker, if you want it:** one click makes a Docker VM on your host, and PDC manages everything on it. See [Docker](#docker).
+- **AI, if you want it:** ask Claude or another AI app for something, see exactly what it would do, and approve or reject it in PDC. See [AI](#ai).
 - **Command palette** (Ctrl+K) to jump to any guest, container or action.
 - **Installer and self-updating** (Velopack), and a crash screen instead of a silent exit.
 
@@ -39,6 +40,29 @@ Optional: if you never set it up, the only difference is one entry in the sideba
 - **Room to grow:** PDC says when the VM is short of memory, CPU or disk, and one click makes it bigger.
 
 PDC reaches Docker over SSH, so no Docker port is opened on your network. The key and any registry tokens are kept in Windows Credential Manager.
+
+## AI
+
+Off until you turn it on. PDC is an [MCP](https://modelcontextprotocol.io) server, so an AI app you already use can look at your server and ask for changes: "make me a Debian VM with nginx on it", or "why is my host's memory so high?"
+
+![A request waiting for approval](docs/screenshots/mcp.png)
+
+- **You approve every change in PDC**, with every setting, script and compose file shown first. You can let creating and changing things go ahead without asking. Deleting and running commands always ask.
+- **Everything is in the feed:** what was asked for, what was looked at, and how it ended.
+- **Ask PDC** is a chat inside PDC with the same approvals. It needs your own Claude API key, and you pay Anthropic for what you use. It uses Claude Haiku 5.5 unless you pick another model under **Model**:
+
+  | Model | Per million tokens in | Per million tokens out |
+  |---|---|---|
+  | Claude Haiku 5.5 (default) | $0.10 ($0.50 once a chat passes 100,000 tokens) | $0.50 ($2.50 once a chat passes 100,000 tokens) |
+  | Claude Sonnet 5.6 | $2 | $10 |
+  | Claude Opus 5.6 | $4 | $20 |
+
+  These are December 2026 prices in US dollars. See [current prices](https://claude.com/pricing#api).
+  Chats are kept on your PC for 30 days, encrypted for your Windows account, so you can go back to one. You can delete them under **Chats**.
+- **Watch it work:** what a command prints shows up as it runs. For Windows VMs it comes at the end.
+- **What the AI looks at goes to the company that runs it.** PDC takes out the passwords and keys it recognises, but it can't know them all.
+
+To connect an app, open **MCP** in the sidebar, turn it on and press **Connect an app…**.
 
 ## Install
 
@@ -98,11 +122,13 @@ $env:PDC_DATA_DIR = "$env:TEMP\pdc-demo"; .\src\Pdc.App\bin\Debug\net10.0-window
 
 - `src/Pdc.Core`: the PVE REST client, models, console launchers and settings storage. No UI code.
 - `src/Pdc.App`: the WinUI 3 app (Windows App SDK, unpackaged and self-contained).
+- `src/Pdc.Mcp`: `pdc-mcp.exe`, which AI apps start to reach the open PDC.
 - `src/Pdc.Term`: `pdc-term.exe`, which bridges a PVE terminal session to Windows Terminal.
 - `tests/Pdc.Core.Tests`: xUnit tests for the API client, launchers and helpers.
 - `tools/demo-server`: the fake PVE API for screenshots and trying PDC out.
 - `docs/ROADMAP.md`: how PDC covers the PVE API, phase by phase.
 - `docs/DOCKER.md`: how the Docker side works, and why.
+- `docs/MCP.md`: how AI gets in, and what it can and can't do.
 
 Settings and logs live in `%LOCALAPPDATA%\PDC`, or in the folder named by `PDC_DATA_DIR`.
 

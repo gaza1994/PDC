@@ -37,6 +37,8 @@ public static class Ui
 
     public static void Highlight(Button chip, bool on)
     {
+        // Colour alone says nothing to a screen reader.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(chip, on ? "Selected" : "");
         if (chip.Style == Application.Current.Resources["PdcTab"])
         {
             // Page tabs: bright text over a 2px accent underline.
@@ -78,7 +80,7 @@ public static class Ui
     public static Border Banner(string text, bool warning = true) => new()
     {
         Background = Brush("PdcAccentSubtleBrush"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9),
-        Child = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Brush(warning ? "PdcAccentBrush" : "PdcTextBrush") },
+        Child = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Brush(warning ? "PdcAccentTextBrush" : "PdcTextBrush") },
     };
 
     public static ProgressRing Ring() => new() { IsActive = true, Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4) };

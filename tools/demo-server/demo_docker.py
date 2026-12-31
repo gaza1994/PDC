@@ -251,8 +251,47 @@ def boot_lines():
     yield "\r\ndocker login: "
 
 
-def serve_console(handler):
-    """The websocket behind PVE's serial console: says OK, then what a new Debian VM prints."""
+def read_frame(sock):
+    """The text of one message from the client."""
+    def take(n):
+        b = b""
+        while len(b) < n:
+            more = sock.recv(n - len(b))
+            if not more:
+                raise OSError("closed")
+            b += more
+        return b
+    head = take(2)
+    size = head[1] & 127
+    if size > 125:
+        size = int.from_bytes(take(2 if size == 126 else 8), "big")
+    mask = take(4)
+    if head[0] & 15 == 8:
+        raise OSError("closed")
+    return bytes(c ^ mask[i % 4] for i, c in enumerate(take(size))).decode()
+
+
+def host_shell(sock, send):
+    """The host's shell. It only knows the lines PDC types to run a script in a container, and doesn't run it."""
+    send("Linux pve1 (demo)\r\nroot@pve1:~# ")
+    while True:
+        text = read_frame(sock).split(":", 2)[-1]
+        send(text.replace("\r", "\r\n"))
+        m = re.search(r"PDCB (\w+);.*pct exec (\d+)", text)
+        if m:
+            time.sleep(1.5)
+            send(f"\r\nPDCB{m[1]}\r\n")
+            send(f"Demo server: this would have run in container {m[2]}.\r\n")
+            for i in range(1, 41):
+                time.sleep(0.25)
+                send(f"\x1b[32mGet:{i}\x1b[0m http://deb.debian.org/debian trixie/main amd64 package-{i}\r\n")
+            if text.rstrip().endswith("; exit"):
+                return  # as on a real host: what's printed just before the shell ends can get lost
+            send(f"\r\nPDCE{m[1]}:0:\r\nroot@pve1:~# ")
+
+
+def serve_console(handler, shell=False):
+    """The websocket behind PVE's consoles: says OK, then what a new Debian VM prints on its serial port."""
     accept = base64.b64encode(hashlib.sha1((handler.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
     handler.send_response(101)
     for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", accept), ("Sec-WebSocket-Protocol", "binary")):
@@ -267,14 +306,71 @@ def serve_console(handler):
         handler.wfile.write(head + b)
         handler.wfile.flush()
     try:
-        handler.connection.recv(4096)  # the login line
+        read_frame(handler.connection)  # the login line
         send("OK")
+        if shell:
+            return host_shell(handler.connection, send)
         for line in boot_lines():
             time.sleep(1.2)
             send(line)
         time.sleep(20)
     except OSError:
         pass
+
+
+def claude(body):
+    """A pretend Claude for "Ask PDC": it knows two tricks, and follows the API's shape."""
+    last = body["messages"][-1]["content"]
+    said = last if isinstance(last, str) else " ".join(b.get("text", "") for b in last)
+    results = [] if isinstance(last, str) else [b for b in last if b["type"] == "tool_result"]
+    time.sleep(1)
+    n = len(body["messages"])
+
+    def use(tool, **args):
+        return {"type": "tool_use", "id": f"toolu_{n}", "name": tool, "input": args}
+    text = lambda t: {"type": "text", "text": t, "citations": None}
+    if results:
+        r = results[0]["content"]
+        r = r if isinstance(r, str) else " ".join(b.get("text", "") for b in r)
+        if "rejected" in r:
+            blocks = [text("No problem, I've left it alone. What would you like instead?")]
+        elif r.startswith("Request"):
+            blocks = [text("That's done. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+        else:
+            blocks = [text("- **dev-workstation** uses the most, then `nas`. Neither is close to its limit. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+    elif re.search(r"\bshow\b", said, re.I):
+        blocks = [text('''## Your disks
+**local-lvm** fills up first. Here's how they compare:
+
+| Storage | Kind | Used | Full in about |
+|:--|:--|--:|--:|
+| `local-lvm` | LVM-thin | 71% | 5 months |
+| `local` | Folder | 38% | over a year |
+| `backups` | NFS | 52% | 9 months |
+
+### What you can do
+1. Delete old snapshots of **nas**, as they hold on to space you no longer see
+2. Trim the containers:
+   - It's quick, and nothing has to stop
+   - Run this on the host
+
+```bash
+# every running container
+pct list | awk '$2=="running" {print $1}' | xargs -n1 pct fstrim
+```
+
+---
+Uptime Kuma is at http://192.0.2.10:3001, and there's more in [the guide](https://pve.proxmox.com/wiki/Storage).''')]
+    elif re.search(r"\binstall\b", said, re.I):
+        blocks = [use("run_in_container", guest="media", script="apt-get update\napt-get install -y nginx", reason="You asked for nginx.")]
+    elif re.search(r"\b(make|create|spin)\b", said, re.I):
+        blocks = [text("I'll set up a small Debian container for that."),
+                  use("create_container", name="scratch", template="debian", memory_mb=1024, reason="You asked for a small container to try things in.")]
+    else:
+        blocks = [text("I'll have a look."), use("list_guests")]
+    return {"id": f"msg_{n}", "type": "message", "role": "assistant", "model": body["model"], "content": blocks,
+            "stop_reason": "tool_use" if blocks[-1]["type"] == "tool_use" else "end_turn", "stop_sequence": None, "stop_details": None,
+            "container": None, "context_management": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
 
 
 class Engine(BaseHTTPRequestHandler):
@@ -355,6 +451,8 @@ class Engine(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n)) if n else {}
         p = url.path.strip("/").split("/")
+        if url.path == "/v1/messages":
+            return self._send(200, claude(body))
         if self.path == "/auth":
             time.sleep(1)
             bad = "bad" in body["password"]

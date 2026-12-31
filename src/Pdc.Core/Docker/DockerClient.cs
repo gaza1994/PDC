@@ -9,6 +9,8 @@ public sealed record DockerPort(int Private, int Public, string Protocol)
 {
     /// <summary>Whether it's worth offering as a web link.</summary>
     public bool IsTcp => Protocol == "tcp";
+    /// <summary>As Docker writes it: the machine's port, then the container's.</summary>
+    public override string ToString() => $"{Public}:{Private}{(IsTcp ? "" : "/" + Protocol)}";
 }
 
 public sealed record DockerContainer(string Id, string Name, string Image, string State, string Status, string Stack, IReadOnlyList<DockerPort> Ports)

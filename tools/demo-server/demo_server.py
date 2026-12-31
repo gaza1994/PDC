@@ -2,8 +2,9 @@
 
 Everything here is invented: the host, guests, addresses and tasks. It accepts any user name and
 password, answers on https://127.0.0.1:8006 with a self-signed certificate, and pretends every
-change (start, stop, create, ...) worked without changing anything. The exception is PDC's Docker
-set-up, which makes a pretend VM that lasts until the demo server stops (see demo_docker.py).
+change worked. Making, starting, stopping, changing and deleting guests and snapshots shows up
+until the demo server stops; other changes are only pretended. PDC's Docker set-up makes a
+pretend VM too (see demo_docker.py). Commands are never run.
 
     python tools/demo-server/demo_server.py            # makes demo-cert.pem / demo-key.pem on first run (needs openssl)
 
@@ -12,10 +13,12 @@ Then run PDC with a separate settings folder so the demo never touches your real
     $env:PDC_DATA_DIR = "$env:TEMP\\pdc-demo"; .\\PDC.exe
 
 To try the Docker section too, also set PDC_SSH to the full path of tools/demo-server/demo-ssh.cmd.
+To try "Ask PDC" with a pretend Claude, set PDC_CLAUDE to http://127.0.0.1:8007 and use any API key.
 """
 import json
 import math
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -201,7 +204,61 @@ def docker_vm_write(method, path, form):
     return True
 
 
+CHANGED = {}  # vmid: settings that were changed or made here
+SNAPS = {v: [{"name": "before-upgrade", "description": "Before the big upgrade", "snaptime": NOW - 27 * 3600}] for v in (103, 110)}
+
+
+def set_guest(vmid, **new):
+    keys = ("vmid", "type", "name", "status", "cores", "mem", "disk", "cpu", "memshare", "tags", "ip", "os")
+    GUESTS[:] = [tuple({**dict(zip(keys, g)), **new}[k] for k in keys) if g[0] == vmid else g for g in GUESTS]
+
+
+def guest_write(method, path, form):
+    """Making, changing and deleting ordinary guests."""
+    parts = path.split("/")
+    if len(parts) < 3 or parts[0] != "nodes" or parts[2] not in ("qemu", "lxc"):
+        return
+    kind = parts[2]
+    if len(parts) == 3 and method == "POST":
+        vmid = int(form["vmid"])
+        size = re.search(r":(\d+)", form.get("rootfs", ""))
+        GUESTS.append((vmid, kind, form.get("name") or form.get("hostname") or f"{kind}{vmid}", "running" if form.get("start") == "1" else "stopped",
+                       int(form.get("cores", 1)), int(form.get("memory", 512)) / 1024, int(size.group(1)) if size else 3, 0.04, 0.3, form.get("tags", ""), f"192.168.1.{vmid % 250}",
+                       "debian" if kind == "lxc" else form.get("ostype", "l26")))
+        CHANGED[vmid] = {k: v for k, v in form.items() if k in ("description", "onboot", "agent", "ipconfig0", "ciuser", "cpu")}
+        return
+    vmid = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+    if not guest(vmid):
+        return
+    sub = "/".join(parts[4:])
+    if method == "DELETE" and not sub:
+        GUESTS[:] = [g for g in GUESTS if g[0] != vmid]
+        CHANGED.pop(vmid, None)
+        SNAPS.pop(vmid, None)
+    elif sub == "config":
+        CHANGED.setdefault(vmid, {}).update({k: v for k, v in form.items() if k not in ("digest", "delete", "cores", "memory", "name", "hostname")})
+        if "cores" in form:
+            set_guest(vmid, cores=int(form["cores"]))
+        if "memory" in form:
+            set_guest(vmid, mem=int(form["memory"]) / 1024)
+        if form.get("name") or form.get("hostname"):
+            set_guest(vmid, name=form.get("name") or form["hostname"])
+    elif sub == "resize":
+        n = int(re.search(r"\d+", form["size"]).group())
+        set_guest(vmid, disk=guest(vmid)[6] + n if form["size"].startswith("+") else n)
+    elif sub.startswith("status/") and method == "POST":
+        set_guest(vmid, status="stopped" if parts[-1] in ("stop", "shutdown") else "running")
+    elif sub == "snapshot" and method == "POST":
+        SNAPS.setdefault(vmid, []).append({"name": form["snapname"], "description": form.get("description", ""), "snaptime": int(time.time())})
+    elif sub.startswith("snapshot/") and method == "DELETE":
+        SNAPS[vmid] = [s for s in SNAPS.get(vmid, []) if s["name"] != parts[5]]
+
+
 def guest_config(vmid):
+    return {**first_config(vmid), **CHANGED.get(vmid, {})}
+
+
+def first_config(vmid):
     if docker_vm(vmid):
         return {**docker_vm(vmid)["cfg"], "digest": "0" * 40}
     g = guest(vmid)
@@ -256,7 +313,7 @@ def handle_get(path, q):
     if path == "cluster/tasks":
         return TASKS
     if path == "cluster/nextid":
-        return "105"
+        return str(next(n for n in range(105, 9000) if not guest(n)))
     if path == "cluster/backup":
         return [{"id": "backup-nightly", "type": "vzdump", "schedule": "03:00", "storage": "backups", "enabled": 1, "all": 1,
                  "exclude": "9000", "mode": "snapshot", "compress": "zstd", "comment": "Nightly, everything",
@@ -350,10 +407,8 @@ def handle_get(path, q):
             if sub == "pending":
                 return [{"key": k, "value": v} for k, v in guest_config(vmid).items()]
             if sub == "snapshot":
-                if vmid in (103, 110):
-                    return [{"name": "before-upgrade", "description": "Before the big upgrade", "snaptime": NOW - 27 * 3600},
-                            {"name": "current", "parent": "before-upgrade", "description": "You are here!"}]
-                return [{"name": "current", "description": "You are here!"}]
+                snaps = SNAPS.get(vmid, [])
+                return snaps + [{"name": "current", "description": "You are here!", **({"parent": snaps[-1]["name"]} if snaps else {})}]
             g = guest(vmid)
             if sub == "interfaces":
                 return [{"name": "lo", "inet": "127.0.0.1/8"}, {"name": "eth0", "inet": f"{g[10]}/24", "hwaddr": "bc:24:11:00:00:01"}]
@@ -414,7 +469,7 @@ class Handler(BaseHTTPRequestHandler):
         if path is None:
             return self._send(404, {"data": None})
         if path.endswith("/vncwebsocket") and self.headers.get("Upgrade", "").lower() == "websocket":
-            return demo_docker.serve_console(self)
+            return demo_docker.serve_console(self, shell="/qemu/" not in path)
         try:
             return self._send(200, {"data": handle_get(path, q)})
         except KeyError:
@@ -437,9 +492,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("spiceproxy"):
             return self._send(501, {"data": None, "message": "SPICE isn't available on the demo server."})
         if path.endswith("/termproxy"):
-            return self._send(200, {"data": {"port": 5900, "ticket": "DEMO", "user": "root@pam", "upid": upid("vncproxy", path.split("/")[3], int(time.time()))}})
+            return self._send(200, {"data": {"port": 5900, "ticket": "DEMO", "user": "root@pam", "upid": upid("vncproxy", path.split("/")[3] if path.count("/") > 2 else "", int(time.time()))}})
         if docker_vm_write(self.command, path, {**q, **form}):
             time.sleep(1)
+        else:
+            guest_write(self.command, path, {**q, **form})
         kind = path.split("/")[-1]
         return self._send(200, {"data": upid("demo-" + kind, "", int(time.time()))})
 

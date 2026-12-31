@@ -22,6 +22,8 @@ public sealed partial class MainWindow : Window
         ["backups"] = typeof(BackupsPage),
         ["datacenter"] = typeof(DatacenterPage),
         ["activity"] = typeof(ActivityPage),
+        ["mcp"] = typeof(McpPage),
+        ["ask"] = typeof(AskPage),
         ["settings"] = typeof(SettingsPage),
     };
 
@@ -97,7 +99,9 @@ public sealed partial class MainWindow : Window
         _taskTimer.Tick += async (_, _) => await AppState.Current.SyncTasksAsync();
 
         state.Docker.Changed += () => { if (Sidebar.Visibility == Visibility.Visible) RebuildNav(); };
-        Closed += (_, _) => state.Docker.Disconnect();
+        state.Mcp.Host.Changed += () => { if (Sidebar.Visibility == Visibility.Visible) RebuildNav(); };
+        state.Mcp.Start(this);
+        Closed += (_, _) => { state.Mcp.Stop(); state.Docker.Disconnect(); };
 
         AddHotkeys();
         ShowLogin();

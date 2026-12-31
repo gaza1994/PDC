@@ -90,6 +90,7 @@ public sealed partial class ComposeFile
         public string Value = "";
         public ScalarStyle Style;
         public bool Flow, Marked; // Marked: has an anchor or a tag
+        public string Anchor = ""; // the name in &name, for others to point at
         public List<Node> Items = [];
         public List<(Node Key, Node Value)> Pairs = [];
         public bool IsEmpty => Kind == Kind.Scalar && Style == ScalarStyle.Plain && Value.Length == 0;
@@ -134,7 +135,7 @@ public sealed partial class ComposeFile
     {
         var e = p.Current!;
         var n = new Node { Start = Pos(e.Start), End = Pos(e.End) };
-        if (e is NodeEvent ne) n.Marked = !ne.Anchor.IsEmpty || !ne.Tag.IsEmpty;
+        if (e is NodeEvent ne) (n.Marked, n.Anchor) = (!ne.Anchor.IsEmpty || !ne.Tag.IsEmpty, ne.Anchor.IsEmpty ? "" : ne.Anchor.Value);
         switch (e)
         {
             case AnchorAlias a: n.Kind = Kind.Alias; n.Value = "*" + a.Value; return n;

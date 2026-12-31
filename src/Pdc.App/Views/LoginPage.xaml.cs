@@ -318,6 +318,7 @@ public sealed partial class LoginPage : Page
             }
         }
         CredentialStore.Delete(CredentialStore.TargetFor(_editing.Id, "secret"));
+        _state.Mcp.ForgetChats(_editing);
         _state.Settings.Profiles.Remove(_editing);
         _state.SaveSettings();
         if (_state.Settings.Profiles.Count > 0) ShowSaved();
