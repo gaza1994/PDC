@@ -15,6 +15,22 @@ public static partial class AiText
     [GeneratedRegex(@"(?i)(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}")] private static partial Regex Header();
     [GeneratedRegex(@"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)", RegexOptions.Singleline)] private static partial Regex Key();
 
+    [GeneratedRegex(@"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*|`([^`\n]+)`")] private static partial Regex Marks();
+
+    /// <summary>What Claude wrote, cut into plain, bold and code parts without their marks.</summary>
+    public static IEnumerable<(string Text, bool Bold, bool Code)> Parts(string s)
+    {
+        s = Regex.Replace(s, @"(?m)^( *)[-*] (?=\S)", "$1\u2022 ");
+        var at = 0;
+        foreach (Match m in Marks().Matches(s))
+        {
+            if (m.Index > at) yield return (s[at..m.Index], false, false);
+            yield return m.Groups[1].Success ? (m.Groups[1].Value, true, false) : (m.Groups[2].Value, false, true);
+            at = m.Index + m.Length;
+        }
+        if (at < s.Length) yield return (s[at..], false, false);
+    }
+
     /// <summary>
     /// Takes out what looks like a secret. It can't know them all, which is why reading logs asks first.
     /// </summary>

@@ -20,14 +20,18 @@ public static partial class LxcRun
 {
     [GeneratedRegex(@"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")] private static partial Regex Escapes();
 
-    /// <summary>The lines to type. mark makes the start and end findable; it's typed in two halves so the echo can't be mistaken for it.</summary>
+    /// <summary>
+    /// The lines to type. They don't end with "exit": when its shell goes, the node's terminal drops whatever
+    /// it hadn't passed on yet, which is the end mark. PDC hangs up once it has seen that, and the shell goes with it.
+    /// mark makes the start and end findable; it's typed in two halves so the echo can't be mistaken for it.
+    /// </summary>
     internal static string Typed(int vmid, string script, string mark)
     {
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(script.ReplaceLineEndings("\n")));
         var sb = new StringBuilder(" unset HISTFILE; stty -echo; PS2=; f=$(mktemp)\n cat > $f <<'PDCEND'\n");
         for (var i = 0; i < b64.Length; i += 500) sb.Append(b64.AsSpan(i, Math.Min(500, b64.Length - i))).Append('\n');
         sb.Append("PDCEND\n");
-        sb.Append($" printf '\\n%s%s\\n' PDCB {mark}; base64 -d $f | pct exec {vmid} -- {DockerStacks.RunScript} 2>&1; r=$?; rm -f $f; printf '\\n%s%s:%s:\\n' PDCE {mark} $r; exit\n");
+        sb.Append($" printf '\\n%s%s\\n' PDCB {mark}; base64 -d $f | pct exec {vmid} -- {DockerStacks.RunScript} 2>&1; r=$?; rm -f $f; printf '\\n%s%s:%s:\\n' PDCE {mark} $r\n");
         return sb.ToString();
     }
 
@@ -96,6 +100,6 @@ public static partial class LxcRun
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(null, Read(seen.ToString(), mark)?.Output ?? ""); }
         catch (WebSocketException ex) { throw new McpProblem($"The connection to the host's shell broke: {ex.Message}"); }
         got ??= Read(seen.ToString(), mark);
-        return got is { Code: not null } ? got : throw new McpProblem("The host's shell closed before the script finished.", got is null ? null : McpLook.Log(got.Output));
+        return got is { Code: not null } ? got : throw new McpProblem("The host's shell closed before PDC saw the script finish. It may have worked, or stopped part way.", got is null ? null : McpLook.Log(got.Output));
     }
 }

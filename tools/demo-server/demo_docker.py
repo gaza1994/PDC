@@ -282,8 +282,9 @@ def host_shell(sock, send):
             time.sleep(1.5)
             send(f"\r\nPDCB{m[1]}\r\n")
             send(f"Demo server: this would have run in container {m[2]}.\r\n")
-            send(f"\r\nPDCE{m[1]}:0:\r\nlogout\r\n")
-            return
+            if text.rstrip().endswith("; exit"):
+                return  # as on a real host: what's printed just before the shell ends can get lost
+            send(f"\r\nPDCE{m[1]}:0:\r\nroot@pve1:~# ")
 
 
 def serve_console(handler, shell=False):
@@ -333,7 +334,9 @@ def claude(body):
         elif r.startswith("Request"):
             blocks = [text("That's done. (I'm the demo's pretend Claude, so this answer is always the same.)")]
         else:
-            blocks = [text("dev-workstation uses the most, then nas. Neither is close to its limit. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+            blocks = [text("- **dev-workstation** uses the most, then `nas`. Neither is close to its limit. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+    elif re.search(r"\binstall\b", said, re.I):
+        blocks = [use("run_in_container", guest="media", script="apt-get update\napt-get install -y nginx", reason="You asked for nginx.")]
     elif re.search(r"\b(make|create|spin)\b", said, re.I):
         blocks = [text("I'll set up a small Debian container for that."),
                   use("create_container", name="scratch", template="debian", memory_mb=1024, reason="You asked for a small container to try things in.")]

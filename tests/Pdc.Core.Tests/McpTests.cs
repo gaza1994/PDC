@@ -441,6 +441,13 @@ public sealed partial class McpTests : IDisposable
         Assert.Single(McpPlanner.Reach("docker run --privileged x"));
     }
 
+    [Theory]
+    [InlineData("- **ai-test (110)** is up, see `df -h`", "\u2022 |B:ai-test (110)| is up, see |C:df -h")]
+    [InlineData("**/*.js and 2 ** 3 and a * b\n* one", "**/*.js and 2 ** 3 and a * b\n\u2022 one")]
+    [InlineData("--rm -f\n-x", "--rm -f\n-x")]
+    public void Cuts_what_Claude_says_into_parts(string said, string parts) =>
+        Assert.Equal(parts, string.Join("|", AiText.Parts(said).Select(p => (p.Bold ? "B:" : p.Code ? "C:" : "") + p.Text)));
+
     [Fact]
     public void Reads_a_scripts_output_between_the_marks()
     {
@@ -452,6 +459,8 @@ public sealed partial class McpTests : IDisposable
         var typed = LxcRun.Typed(102, "echo 'PDCEND'\nrm x; \"$(id)\"", mark);
         Assert.DoesNotContain("PDCB" + mark, typed);
         Assert.DoesNotContain("$(id)", typed);
+        // Ending the shell can lose the end mark on its way back, so PDC hangs up instead.
+        Assert.EndsWith(" $r\n", typed);
         Assert.All(typed.Split('\n'), l => Assert.True(l.Length < 1000));
     }
 

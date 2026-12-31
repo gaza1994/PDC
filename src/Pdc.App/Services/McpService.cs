@@ -173,6 +173,7 @@ public sealed class McpService : IMcpWorld
         private static InvalidOperationException Gone => new("PDC lost its connection to the Docker machine.");
         public string Id => m.Id;
         public string Machine => m.Name;
+        public string? Address => m.Address;
         public IReadOnlyList<DockerContainer> Containers => d.Containers;
         public IReadOnlyList<DockerStack> Stacks => d.AllStacks;
         public DockerClient Client => d.Session?.Client ?? throw Gone;

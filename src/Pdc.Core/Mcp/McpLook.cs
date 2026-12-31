@@ -215,7 +215,7 @@ public sealed class McpLook(IMcpWorld world)
         var t = await d.Client.ThingsAsync(ct);
         return new JsonObject
         {
-            ["machine"] = d.Machine, ["containers"] = Each(d.Containers, Brief),
+            ["machine"] = d.Machine, ["address"] = d.Address, ["containers"] = Each(d.Containers, Brief),
             ["stacks"] = Each(d.Stacks, s => new() { ["name"] = s.Name, ["running"] = $"{s.Running} of {s.Containers.Count}", ["file"] = s.File.Length > 0 ? $"{s.Folder}/{s.File}" : "not known" }),
             ["images"] = Each(t.Images, i => new() { ["name"] = i.Name, ["size"] = Gb(i.Size), ["used"] = d.Containers.Any(c => c.ImageId == i.Id) }),
             ["volumes"] = Each(t.Volumes, v => new() { ["name"] = v.Name, ["used_by"] = string.Join(", ", d.Containers.Where(c => c.Volumes.Contains(v.Name)).Select(c => c.Name)) }),

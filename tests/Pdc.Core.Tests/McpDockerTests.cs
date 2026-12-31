@@ -14,6 +14,7 @@ public sealed partial class McpTests
         public List<string> Scripts = [];
         public string Id { get; set; } = "m1";
         public string Machine => "docker";
+        public string? Address => "192.0.2.10";
         public IReadOnlyList<DockerContainer> Containers { get; set; } = [
             new("aaaaaaaaaaaa", "site-app-1", "nginx:1", "running", "Up", "site", [new(80, 8080, "tcp")]) { Service = "app", StackFolder = "/opt/stacks/site", StackFile = "/opt/stacks/site/compose.yaml", Volumes = ["site_data"], ImageId = "sha256:1" },
             new("bbbbbbbbbbbb", "whoami", "traefik/whoami", "exited", "Exited (0)", "", []) { ImageId = "sha256:2" }];
@@ -135,6 +136,7 @@ public sealed partial class McpTests
         Assert.Equal(EntryState.Waiting, e.State);
         await Yes(h, e);
         Assert.Equal((EntryState.Done, 1), (e.State, d.Writes));
+        Assert.Contains("192.0.2.10", (await h.CallAsync(_app, "list_docker", [], Ct)).Text);
         Assert.Contains("isn't connected to a Docker machine", (await Host(new World()).CallAsync(_app, "list_docker", [], Ct)).Text);
     }
 }

@@ -124,6 +124,14 @@ public sealed partial class AskPage : Page
             case SaidBy.User:
                 return new Border { Background = Ui.Brush("PdcAccentSubtleBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 620, Child = text };
             case SaidBy.Claude:
+                text.Text = "";
+                foreach (var (part, bold, code) in AiText.Parts(l.Text))
+                {
+                    var run = new Run { Text = part };
+                    if (bold) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    if (code) run.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas");
+                    text.Inlines.Add(run);
+                }
                 return new Border { Background = Ui.Brush("PdcSurfaceBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 720, Child = text };
             case SaidBy.Tool:
                 var p = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(4, 0, 0, 0) };

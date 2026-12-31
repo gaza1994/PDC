@@ -60,6 +60,8 @@ public interface IMcpDocker
     /// <summary>Different for every machine, even two with the same name.</summary>
     string Id { get; }
     string Machine { get; }
+    /// <summary>Where its published ports are reached. Null when PDC doesn't know.</summary>
+    string? Address { get; }
     IReadOnlyList<DockerContainer> Containers { get; }
     IReadOnlyList<DockerStack> Stacks { get; }
     DockerClient Client { get; }
