@@ -122,6 +122,14 @@ public sealed class McpService : IMcpWorld
     /// </summary>
     public static string PlaceBridge()
     {
+        // Starting PDC, turning MCP on and connecting an app can all ask for it at the same moment.
+        lock (Placing) return Place();
+    }
+
+    private static readonly Lock Placing = new();
+
+    private static string Place()
+    {
         var beside = Path.Combine(AppContext.BaseDirectory, "pdc-mcp.exe");
         if (!File.Exists(beside)) throw new FileNotFoundException("pdc-mcp.exe is missing from PDC's folder. Install PDC again.");
         // A development build isn't one file, so it only works where it is.
