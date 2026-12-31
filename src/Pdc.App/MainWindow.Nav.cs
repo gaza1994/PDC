@@ -158,7 +158,7 @@ public sealed partial class MainWindow
             if (badge)
             {
                 // Something wants an answer, so it stands out.
-                (c.Foreground, c.FontWeight, c.HorizontalAlignment) = (Res("PdcBgBrush"), FontWeights.Bold, HorizontalAlignment.Center);
+                (c.Foreground, c.FontWeight, c.HorizontalAlignment) = (Res("TextOnAccentFillColorPrimaryBrush"), FontWeights.Bold, HorizontalAlignment.Center);
                 shown = new Border { Child = c, Background = Res("PdcAccentBrush"), CornerRadius = new CornerRadius(9), MinWidth = 18, Padding = new Thickness(5, 1, 5, 1), VerticalAlignment = VerticalAlignment.Center };
             }
             Grid.SetColumn(shown, 2);

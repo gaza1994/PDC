@@ -236,7 +236,7 @@ public sealed class McpHost
         return ($"Request {e.Id} is waiting for the user's approval in PDC. Nothing has been done yet. Tell them to look at PDC, then use check_request with {e.Id}.", false);
     }
 
-    private McpEntry Own(McpApp app, int id) => Entries.FirstOrDefault(e => e.Id == id && e.State != EntryState.Looked && (e.AppKey == app.Key || (e.AppKey == "" && e.App == app.Name)))
+    private McpEntry Own(McpApp app, int id) => Entries.FirstOrDefault(e => e.Id == id && e.State != EntryState.Looked && e.AppKey == app.Key)
         ?? throw new McpProblem($"You have no request {id}.");
 
     private string Cancel(McpApp app, int id)

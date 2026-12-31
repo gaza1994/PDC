@@ -39,7 +39,7 @@ public sealed class McpRecord(string folder)
     /// <summary>A copy without anything that shouldn't be written to disk.</summary>
     public static McpEntry Safe(McpEntry e) => new()
     {
-        Id = e.Id, At = e.At, Finished = e.Finished, App = e.App, Title = AiText.Hide(e.Title), Why = AiText.Hide(e.Why), State = e.State, StepsDone = e.StepsDone,
+        Id = e.Id, At = e.At, Finished = e.Finished, App = e.App, AppKey = e.AppKey, Title = AiText.Hide(e.Title), Why = AiText.Hide(e.Why), State = e.State, StepsDone = e.StepsDone,
         Outcome = AiText.Hide(e.Outcome), WithoutAsking = e.WithoutAsking, Tasks = e.Tasks, Steps = e.Steps.Select(s => s.ForRecord()).ToList(),
     };
 

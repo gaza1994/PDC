@@ -77,6 +77,8 @@
     <SolidColorBrush x:Key="PdcBgBrush" Color="{StaticResource PdcBgColor}" />
     <SolidColorBrush x:Key="PdcSidebarBrush" Color="{StaticResource PdcSidebarColor}" />
     <SolidColorBrush x:Key="PdcSurfaceBrush" Color="{StaticResource PdcSurfaceColor}" />
+    <!-- Behind code, scripts and what they print. -->
+    <SolidColorBrush x:Key="PdcCodeBrush" Color="#171717" />
     <SolidColorBrush x:Key="PdcSurfaceHoverBrush" Color="{StaticResource PdcSurfaceHoverColor}" />
     <SolidColorBrush x:Key="PdcBorderBrush" Color="{StaticResource PdcBorderColor}" />
     <SolidColorBrush x:Key="PdcTextBrush" Color="{StaticResource PdcTextColor}" />

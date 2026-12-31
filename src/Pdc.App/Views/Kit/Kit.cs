@@ -37,6 +37,8 @@ public static class Ui
 
     public static void Highlight(Button chip, bool on)
     {
+        // Colour alone says nothing to a screen reader.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(chip, on ? "Selected" : "");
         if (chip.Style == Application.Current.Resources["PdcTab"])
         {
             // Page tabs: bright text over a 2px accent underline.

@@ -168,7 +168,7 @@ internal sealed class RequestCard
             {
                 var lines = t.Text.Count(c => c == '\n') + 1;
                 var text = new TextBlock { Text = t.Text, FontFamily = (FontFamily)Application.Current.Resources["PdcMonoFont"], FontSize = 12, LineHeight = 18, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Padding = new Thickness(0, 0, 16, 0) };
-                var box = new Border { Background = Rgb(0x171717), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 0, 10) };
+                var box = new Border { Background = Ui.Brush("PdcCodeBrush"), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 0, 10) };
                 box.Child = lines > 40 ? new ScrollViewer { Content = text, MaxHeight = 560 } : text;
                 var part = new StackPanel { Spacing = 5 };
                 part.Children.Add(Ui.Label(lines > 40 ? $"{t.Label} ({lines} lines: scroll to read all of it)" : $"{t.Label}, word for word", 12));

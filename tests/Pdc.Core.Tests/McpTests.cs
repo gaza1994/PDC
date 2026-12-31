@@ -318,6 +318,56 @@ public sealed partial class McpTests : IDisposable
         Assert.Contains("turned off in the settings", text);
     }
 
+    [Theory]
+    [InlineData("x-pwd: &pwd hunter2\nservices:\n  a:\n    environment:\n      THING: *pwd\n")]
+    [InlineData("x-env: &env\n  THING: hunter2\nservices:\n  a:\n    environment: *env\n")]
+    [InlineData("x-env: &env\n  THING: \"hunter2\"\nservices:\n  a:\n    environment:\n      <<: *env\n      B: \"1\"\n")]
+    [InlineData("x-a: &a\n  THING: hunter2\nx-b: &b\n  <<: *a\nservices:\n  a:\n    environment:\n      <<: [*b, *a]\n")]
+    [InlineData("x-l: &l\n  - THING=hunter2\nservices:\n  a:\n    environment: *l\n")]
+    [InlineData("x-i: &i THING=hunter2\nservices:\n  a:\n    environment:\n      - *i\n      - \"B=hunter2\"\n")]
+    [InlineData("services:\n  a:\n    environment:\n      ONE: &one hunter2\n      TWO: *one\n")]
+    public void Hides_values_that_are_shared_in_a_compose_file(string compose)
+    {
+        var h = HiddenCompose.From(compose);
+        Assert.DoesNotContain("hunter2", h.Text);
+        Assert.Equal(compose, h.Restore(h.Text));
+    }
+
+    [Theory]
+    [InlineData("access_token: Bearer abcdefghij", "access_token: (hidden)")]
+    [InlineData("API_TOKEN=basic abc next", "API_TOKEN=(hidden) next")]
+    [InlineData("Authorization: Bearer abcdefghij", "Authorization: Bearer (hidden)")]
+    public void Hides_the_token_and_not_just_its_kind(string said, string shown) => Assert.Equal(shown, AiText.Hide(said));
+
+    [Fact]
+    public async Task Pending_settings_and_old_values_keep_their_secrets()
+    {
+        var row = new ShownStep("t", StepKind.Change, "x") { Rows = [new ShownRow("Notes", "password=new1", "password=old1")] }.ForRecord().Rows[0];
+        Assert.Equal(("password=(hidden)", "password=(hidden)"), (row.Value, row.Before));
+
+        var w = new World();
+        w.H.On("GET", Api + "nodes/pve1/lxc/102/pending", """{"data":[{"key":"lxc.environment.runtime","pending":"THING=hunter2"},{"key":"memory","value":"512","pending":"1024"}]}""");
+        var (text, _) = await Host(w).CallAsync(_app, "get_guest", A(new { guest = "dns" }), Ct);
+        Assert.Contains("memory: 1024", text);
+        Assert.DoesNotContain("hunter2", text);
+    }
+
+    [Fact]
+    public async Task Another_app_with_the_same_name_cannot_see_a_request_after_a_restart()
+    {
+        var w = new World();
+        await Host(w).CallAsync(_app, "stop_guest", A(new { guest = "web", reason = "r" }), Ct);
+        // Only what's over is kept, so it's answered first.
+        var h = Host(w);
+        await h.CallAsync(_app, "stop_guest", A(new { guest = "web", reason = "r" }), Ct);
+        var id = h.Entries[0].Id;
+        h.Reject(h.Entries[0], "no");
+        var later = Host(w);
+        var other = new McpApp { Name = _app.Name, Program = @"C:\Other\thing.exe", Allowed = true };
+        Assert.Contains("no request", (await later.CallAsync(other, "check_request", A(new { request = id }), Ct)).Text);
+        Assert.DoesNotContain("no request", (await later.CallAsync(_app, "check_request", A(new { request = id }), Ct)).Text);
+    }
+
     [Fact]
     public async Task Goes_by_what_a_guest_is_now_as_the_list_lags_behind()
     {

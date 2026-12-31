@@ -9,7 +9,7 @@ public static partial class AiText
 {
     public const string Hidden = "(hidden)";
 
-    [GeneratedRegex("""(?i)([\w.-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|encryption[_-]?key)[\w.-]*["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;&(][^\s"',;&]*)""")]
+    [GeneratedRegex("""(?i)([\w.-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|encryption[_-]?key)[\w.-]*["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|(?:(?:bearer|basic)[ \t]+)?[^\s"',;&(][^\s"',;&]*)""")]
     private static partial Regex Named();
     [GeneratedRegex(@"(://[^/\s:@]*:)([^@\s/]+)(@)")] private static partial Regex InAddress();
     [GeneratedRegex(@"(?i)(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}")] private static partial Regex Header();

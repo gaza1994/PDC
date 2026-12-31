@@ -271,11 +271,24 @@ public sealed partial class McpPage : Page
             EntryState.Done => $"{e.App} · {(e.WithoutAsking ? "allowed without asking" : "you approved it")}",
             _ => $"{e.App} · {e.Outcome}",
         };
-        var body = new StackPanel { Spacing = 12 };
+        var open = _open.Contains(e.Id);
         var head = Line(e.At.LocalDateTime, RequestCard.Tag(e.Kind, e.Steps.Count > 1 ? "Job" : null), RequestCard.TitleOf(e), sub, state, brush);
-        body.Children.Add(head);
-        if (_open.Contains(e.Id))
+        // Only the first line opens and closes it. The rest has buttons and text of its own to click on.
+        var b = new Button
         {
+            Content = head, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Style = Ui.Style("PdcButton"),
+            Background = Ui.Brush("PdcSurfaceBrush"), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 9, 14, 9),
+        };
+        AutoName(b, $"{RequestCard.TitleOf(e)}, {state}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b, open ? "Open" : "Closed");
+        ToolTipService.SetToolTip(b, open ? "Hide the details" : "Show exactly what was asked");
+        b.Click += (_, _) => { if (!_open.Remove(e.Id)) _open.Add(e.Id); Refresh(); };
+        var all = new StackPanel();
+        all.Children.Add(b);
+        if (open)
+        {
+            var body = new StackPanel { Spacing = 12, Padding = new Thickness(14, 3, 14, 12) };
+            all.Children.Add(body);
             body.Children.Add(RequestCard.Steps(e));
             if (e.Why.Length > 0) body.Children.Add(RequestCard.WhyBox(e));
             if (e.Outcome.Length > 0) body.Children.Add(new TextBlock { Text = e.Outcome, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
@@ -285,15 +298,7 @@ public sealed partial class McpPage : Page
             if (e.Tasks.Count > 0) links.Children.Add(Ui.Button("See Activity", () => { App.MainWindow!.Navigate("activity"); return Task.CompletedTask; }));
             if (links.Children.Count > 0) body.Children.Add(links);
         }
-        var b = new Button
-        {
-            Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Style = Ui.Style("PdcButton"),
-            Background = Ui.Brush("PdcSurfaceBrush"), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 9, 14, 9),
-        };
-        AutoName(b, $"{RequestCard.TitleOf(e)}, {state}");
-        ToolTipService.SetToolTip(b, _open.Contains(e.Id) ? "Hide the details" : "Show exactly what was asked");
-        b.Click += (_, _) => { if (!_open.Remove(e.Id)) _open.Add(e.Id); Refresh(); };
-        return b;
+        return new Border { Background = Ui.Brush("PdcSurfaceBrush"), CornerRadius = new CornerRadius(8), Child = all };
     }
 
     private void Apps()

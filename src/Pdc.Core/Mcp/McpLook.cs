@@ -103,6 +103,8 @@ public sealed class McpLook(IMcpWorld world)
 
     private static readonly string[] NotSettings = ["digest", "description", "vmgenid", "smbios1", "sshkeys", "cipassword", "meta", "args", "hookscript"];
 
+    private static bool IsSetting(string key) => !NotSettings.Contains(key) && !key.StartsWith("lxc.environment", StringComparison.Ordinal);
+
     private async Task<(string, JsonNode)> GuestAsync(string what, CancellationToken ct)
     {
         var g = await FindAsync(what, ct: ct);
@@ -115,10 +117,10 @@ public sealed class McpLook(IMcpWorld world)
             if (g.Type == GuestType.Qemu) o["guest_agent"] = await Client.GetAgentInfoAsync(live, ct) is { } i ? $"answering, {i.OsName}" : "not answering, so run_in_vm won't work";
         }
         else if (g.Type == GuestType.Qemu) o["guest_agent"] = "not known while it's off. A job can start it and then use run_in_vm, which waits for it";
-        o["settings"] = new JsonObject(cfg.Where(c => !NotSettings.Contains(c.Key) && !c.Key.StartsWith("lxc.environment", StringComparison.Ordinal)).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => KeyValuePair.Create(c.Key, (JsonNode?)AiText.Hide(c.Value))));
+        o["settings"] = new JsonObject(cfg.Where(c => IsSetting(c.Key)).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => KeyValuePair.Create(c.Key, (JsonNode?)AiText.Hide(c.Value))));
         if (cfg.GetValueOrDefault("description") is { Length: > 0 } notes) o["notes"] = AiText.Hide(notes);
         if (await Try(() => Client.GetPendingAsync(g, ct)) is { Count: > 0 } pending)
-            o["waiting_for_restart"] = Texts(pending.Where(p => !NotSettings.Contains(p.Key)).Select(p => p.IsDelete ? $"{p.Key}: removed" : $"{p.Key}: {AiText.Hide(p.Pending ?? "")}"));
+            o["waiting_for_restart"] = Texts(pending.Where(p => IsSetting(p.Key)).Select(p => p.IsDelete ? $"{p.Key}: removed" : $"{p.Key}: {AiText.Hide(p.Pending ?? "")}"));
         o["snapshots"] = Each(await Try(() => Client.GetSnapshotsAsync(g, ct)) ?? [], s => new() { ["name"] = s.Name, ["taken"] = Time(s.SnapTime ?? 0), ["description"] = AiText.Hide(s.Description) });
         o["last_backup"] = await LastBackupAsync(g, ct) is { } b ? $"{b.Created:yyyy-MM-dd HH:mm} on {b.Storage}" : "none";
         if (await Try(() => Client.GetGuestRrdAsync(g, "day", ct)) is { } day) o["last_24_hours"] = Day(day);

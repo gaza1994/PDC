@@ -1,4 +1,3 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -24,7 +23,7 @@ internal sealed class OutputBox
         View.Children.Add(_title);
         View.Children.Add(new Border
         {
-            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 0x12, 0x12, 0x12)), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(1),
+            Background = Ui.Brush("PdcCodeBrush"), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 0, 10), Child = _scroll,
         });
     }

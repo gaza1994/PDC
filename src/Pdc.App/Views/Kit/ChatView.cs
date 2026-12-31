@@ -15,7 +15,6 @@ namespace Pdc.App.Views.Kit;
 internal static class ChatView
 {
     private static FontFamily Mono => (FontFamily)Application.Current.Resources["PdcMonoFont"];
-    private static SolidColorBrush Dark => new(ColorHelper.FromArgb(255, 0x17, 0x17, 0x17));
 
     public static FrameworkElement Build(string text)
     {
@@ -84,7 +83,7 @@ internal static class ChatView
         copy.Click += (_, _) => DockerUi.Safely(() => { var d = new DataPackage(); d.SetText(code); Clipboard.SetContent(d); copy.Content = "Copied"; });
         Grid.SetColumn(copy, 1);
         g.Children.Add(copy);
-        return new Border { Background = Dark, BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 8, 8), Child = g };
+        return new Border { Background = Ui.Brush("PdcCodeBrush"), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 8, 8), Child = g };
     }
 
     private static FrameworkElement Table(Block b)

@@ -34,7 +34,7 @@ public sealed record ShownStep(string Tool, StepKind Kind, string Title)
     /// <summary>Without anything that shouldn't be written to disk.</summary>
     public ShownStep ForRecord() => this with
     {
-        Rows = Rows.Select(r => r.Private ? r with { Value = AiText.Hidden, Before = r.Before is null ? null : AiText.Hidden } : r with { Value = AiText.Hide(r.Value) }).ToList(),
+        Rows = Rows.Select(r => r.Private ? r with { Value = AiText.Hidden, Before = r.Before is null ? null : AiText.Hidden } : r with { Value = AiText.Hide(r.Value), Before = r.Before is null ? null : AiText.Hide(r.Before) }).ToList(),
         Texts = Texts.Select(t => t with { Text = t.Private ? "(not kept, because it can have secrets in it)" : AiText.Hide(t.Text) }).ToList(),
     };
 }
@@ -61,7 +61,8 @@ public sealed class McpEntry
     public bool WithoutAsking { get; set; }
     public List<string> Tasks { get; set; } = [];
 
-    [JsonIgnore] public string AppKey { get; set; } = "";
+    /// <summary>Which app it was. The name alone could be another app's.</summary>
+    public string AppKey { get; set; } = "";
     [JsonIgnore] public string Doing { get; set; } = "";
     /// <summary>What the AI gets back. Only kept while PDC is open, because it can have anything in it.</summary>
     [JsonIgnore] public string Result { get; set; } = "";
