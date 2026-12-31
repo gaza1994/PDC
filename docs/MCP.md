@@ -85,7 +85,7 @@ They call the same code as PDC's buttons, so the same checks and warnings apply.
 
 ## Ask PDC, the chat
 
-- It uses Claude (`claude-opus-5-6`) through the Claude API, with each person's own key. They pay for what they use. The key is kept in Windows Credential Manager and only ever goes to Anthropic.
+- It uses Claude (`claude-opus-5-6`) through the Claude API, with each person's own key. They pay for what they use: $4 per million tokens in and $20 per million out in December 2026. PDC shows the model and price before a key is added, on an empty chat and in the key box. The key is kept in Windows Credential Manager and only ever goes to Anthropic.
 - It works whether the MCP switch is on or off, because adding a key is what turns it on.
 - Requests appear in the chat as the same cards, and in the feed. Claude waits until they're answered.
 - **Stop** takes back a request that's waiting. One that was approved carries on.

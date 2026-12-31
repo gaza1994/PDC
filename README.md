@@ -49,7 +49,7 @@ Off until you turn it on. PDC is an [MCP](https://modelcontextprotocol.io) serve
 
 - **You approve every change in PDC**, with every setting, script and compose file shown first. You can let creating and changing things go ahead without asking. Deleting and running commands always ask.
 - **Everything is in the feed:** what was asked for, what was looked at, and how it ended.
-- **Ask PDC** is a chat inside PDC with the same approvals. It needs your own Claude API key, which you pay for.
+- **Ask PDC** is a chat inside PDC with the same approvals. It needs your own Claude API key and uses Claude Opus 5.6, which costs $4 per million tokens in and $20 per million out (December 2026, [current prices](https://claude.com/pricing#api)).
 - **What the AI looks at goes to the company that runs it.** PDC takes out the passwords and keys it recognises, but it can't know them all.
 
 To connect an app, open **MCP** in the sidebar, turn it on and press **Connect an app…**.

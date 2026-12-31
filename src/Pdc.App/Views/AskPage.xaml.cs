@@ -28,7 +28,7 @@ public sealed partial class AskPage : Page
     public AskPage()
     {
         InitializeComponent();
-        var banner = new PageBanner { Title = "Ask PDC", Subtitle = "Say what you want in your own words. Claude looks, and asks before it changes anything.", Glyph = "\uE99A", Art = "mcp" };
+        var banner = new PageBanner { Title = "Ask PDC", Subtitle = "Say what you want in your own words. Claude looks, and asks before it changes anything. Uses " + AskPdc.ModelName + ".", Glyph = "\uE99A", Art = "mcp" };
         var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         acts.Children.Add(Ui.Button("New chat", () => { Chat.Clear(); _box.Focus(FocusState.Programmatic); return Task.CompletedTask; }));
         acts.Children.Add(Ui.Button("API key…", KeyAsync));
@@ -146,11 +146,13 @@ public sealed partial class AskPage : Page
         {
             var p = new StackPanel { Spacing = 10 };
             p.Children.Add(Ui.Strong("This needs your own API key", 15));
-            p.Children.Add(Ui.Label("The chat uses Claude through the Claude API. You pay Anthropic for what you use, separately from any claude.ai plan, and the key stays in Windows Credential Manager on this PC. What you type and what Claude looks at is sent to Anthropic, which keeps it for 30 days."));
+            p.Children.Add(Ui.Label("The chat uses " + AskPdc.ModelName + " through the Claude API. You pay Anthropic for what you use. The key stays in Windows Credential Manager on this PC. What you type and what Claude looks at is sent to Anthropic, which keeps it for 30 days."));
+            p.Children.Add(Ui.Label(Cost));
             p.Children.Add(Ui.Label("If you already have an AI app such as Claude Desktop, you don't need this: connect it on the MCP page instead."));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             row.Children.Add(Ui.Button("Add an API key…", KeyAsync, primary: true));
             row.Children.Add(Ui.Button("Get a key", async () => await Launcher.LaunchUriAsync(new Uri("https://platform.claude.com/settings/keys"))));
+            row.Children.Add(Ui.Button("Prices", PricesAsync));
             p.Children.Add(row);
             _start.Children.Add(new Border { Style = Ui.Style("PdcCard"), Padding = new Thickness(18), Child = p });
             return;
@@ -165,14 +167,19 @@ public sealed partial class AskPage : Page
             b.Click += (_, _) => { _box.Text = s; _box.Focus(FocusState.Programmatic); _box.Select(s.Length, 0); };
             _start.Children.Add(b);
         }
+        _start.Children.Add(Ui.Label(Cost, 12));
     }
+
+    private const string Cost = AskPdc.ModelName + " costs " + AskPdc.Price + ". Each message sends the whole chat again, so long chats cost more: press New chat when you change subject. If its safety checks turn a question down, another Claude model may answer, at its own price. Your usage and spending are in the Claude Console.";
+
+    private static async Task PricesAsync() => await Launcher.LaunchUriAsync(new Uri(AskPdc.PricesPage));
 
     private async Task KeyAsync()
     {
         var box = new PasswordBox { PlaceholderText = Mcp.HasKey ? "A key is saved. Type a new one to replace it." : "sk-ant-…", Width = 440 };
         var p = new StackPanel { Spacing = 10 };
         p.Children.Add(box);
-        p.Children.Add(Ui.Label("Kept in Windows Credential Manager. Only used for this chat.", 12));
+        p.Children.Add(Ui.Label($"Kept in Windows Credential Manager. Only used for this chat, which uses {AskPdc.ModelName}: {AskPdc.Price}.", 12));
         var dlg = Dialogs.Create(XamlRoot, "Claude API key", p, "Save");
         if (Mcp.HasKey) dlg.SecondaryButtonText = "Remove key";
         var r = await dlg.ShowAsync();

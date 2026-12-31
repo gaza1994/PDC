@@ -23,7 +23,11 @@ public sealed class AskLine(SaidBy by, string text)
 /// </summary>
 public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = null)
 {
+    // Changing the model means changing its name and price here, and in README.md and docs/MCP.md.
     public const string Model = "claude-opus-5-6";
+    public const string ModelName = "Claude Opus 5.6";
+    public const string Price = "$4 per million tokens in and $20 per million out (December 2026)";
+    public const string PricesPage = "https://claude.com/pricing#api";
     private const int MostRounds = 40;
 
     private const string System =
