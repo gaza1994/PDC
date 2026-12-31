@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- pdc-mcp.exe: started by an AI app; passes its tool calls to the open PDC over a named pipe.
+       It doesn't reference Pdc.Core, so the released program stays one small file. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>pdc-mcp</AssemblyName>
+    <RootNamespace>Pdc.Mcp</RootNamespace>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <ApplicationIcon>..\Pdc.App\Assets\pdc.ico</ApplicationIcon>
+    <IsTrimmable>true</IsTrimmable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PdcMcpSingle)' == 'true'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Pdc.Core\Mcp\ToolCatalog.cs" Link="ToolCatalog.cs" />
+    <Compile Include="..\Pdc.Core\Mcp\McpPipe.cs" Link="McpPipe.cs" />
+  </ItemGroup>
+</Project>
