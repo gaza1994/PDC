@@ -1,3 +1,5 @@
 * text=auto
+# The scripts PDC runs on Linux are inside these, so a release must be built with the same line endings everywhere.
+*.cs text eol=lf
 *.png binary
 *.ico binary
