@@ -2,7 +2,7 @@
 
 Goal: one click gives you a Docker host on your PVE server, and PDC manages everything on it: containers, stacks, images, volumes and networks. It's optional. If you never set it up, nothing changes apart from one sidebar entry.
 
-**Status (2026-12-30):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is done, and its owner reports it works on a real host. Phases 4 and 5 are built and work against the demo server, but haven't run on a real host yet. See [Where phases 4 and 5 stand](#where-phases-4-and-5-stand), [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
+**Status (2026-12-31):** phase 0 passed on a real host. Phase 1 is done: set-up, resizing and containers all work on a real host. Phase 2 is done too, and works on a real host. Phase 3 is done, and its owner reports it works on a real host. Phases 4 and 5 are built and work against the demo server; on a real host they've only had a short try. The whole branch was then reviewed, and what that found is fixed. See [Where phases 4 and 5 stand](#where-phases-4-and-5-stand), [Where phase 3 stands](#where-phase-3-stands), [Where phase 1 stands](#where-phase-1-stands) and [Where phase 2 stands](#where-phase-2-stands).
 
 **Read with:** the mockups in the PDC redesign canvas (Docker row), which show the setup, overview, containers, container page, stack page, new stack and images screens. Names and numbers in them are made up.
 

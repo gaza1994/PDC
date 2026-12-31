@@ -17,13 +17,28 @@ A Windows desktop control panel for Proxmox VE hosts. Create and manage VMs and 
 - **Backups:** back up now, browse, restore, protect and prune, plus scheduled backup jobs.
 - **Hosts:** live CPU, memory, network and load graphs, updates, services, logs, network, disks, certificates and power.
 - **Datacenter:** storage, ISO images and container templates (download from a URL, upload, or the template catalogue), pools, firewall, users and API tokens, notifications and more.
-- **Command palette** (Ctrl+K) to jump to any guest or action.
+- **Docker, if you want it:** one click makes a Docker VM on your host, and PDC manages everything on it. See [Docker](#docker).
+- **Command palette** (Ctrl+K) to jump to any guest, container or action.
 - **Installer and self-updating** (Velopack), and a crash screen instead of a silent exit.
 
 | | |
 |---|---|
 | ![Guests](docs/screenshots/guests.png) | ![Guest page](docs/screenshots/guest.png) |
 | ![Host page](docs/screenshots/host.png) | ![Command palette](docs/screenshots/palette.png) |
+| ![Docker overview](docs/screenshots/docker.png) | ![Stack editor](docs/screenshots/docker-stack.png) |
+
+## Docker
+
+Optional: if you never set it up, the only difference is one entry in the sidebar.
+
+- **One-click set-up:** PDC makes a Debian 13 VM, installs Docker in it, and adds it to your backup job. Or add a machine that already runs Docker.
+- **Stacks:** a compose editor with a form and the YAML side by side, a `.env` editor, and **Paste docker run** to turn a command into a stack. They're plain files in `/opt/stacks`, so they work without PDC.
+- **Containers, images, volumes and networks:** create, change, update and clean up, with live logs, figures and shells. Images with newer versions are marked.
+- **Moving things:** export a stack with its images and data as one file and import it on another machine, or load and save image TAR files.
+- **Private images:** sign in to Docker Hub, GitHub or another registry with an access token.
+- **Room to grow:** PDC says when the VM is short of memory, CPU or disk, and one click makes it bigger.
+
+PDC reaches Docker over SSH, so no Docker port is opened on your network. The key and any registry tokens are kept in Windows Credential Manager.
 
 ## Install
 
@@ -87,6 +102,7 @@ $env:PDC_DATA_DIR = "$env:TEMP\pdc-demo"; .\src\Pdc.App\bin\Debug\net10.0-window
 - `tests/Pdc.Core.Tests`: xUnit tests for the API client, launchers and helpers.
 - `tools/demo-server`: the fake PVE API for screenshots and trying PDC out.
 - `docs/ROADMAP.md`: how PDC covers the PVE API, phase by phase.
+- `docs/DOCKER.md`: how the Docker side works, and why.
 
 Settings and logs live in `%LOCALAPPDATA%\PDC`, or in the folder named by `PDC_DATA_DIR`.
 
