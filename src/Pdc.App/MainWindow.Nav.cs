@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         var guests = state.Guests.OrderBy(g => g.IsTemplate).ThenBy(g => g.VmId).ToList();
         var running = state.Tasks.Count(t => t.IsRunning && !AppState.IsConsoleTask(t.Type));
         // Only redraw when something the sidebar shows has changed, so it doesn't flicker every refresh.
-        var sig = $"{_navKey}|{_navArg}|{running}|" +
+        var sig = $"{_navKey}|{_navArg}|{running}|{DockerCount()}|{(OnDocker ? string.Join(",", state.Docker.Containers.Select(c => $"{c.Name}:{c.Service}:{c.Stack}:{c.State}:{c.Failed}").Concat(state.Docker.AllStacks.Select(s => s.Name))) : "")}|" +
                   string.Join(",", guests.Select(g => $"{g.VmId}:{g.Name}:{g.Status}:{g.Lock}:{g.Node}:{state.RunningTaskFor(g.VmId) is not null}")) + "|" +
                   string.Join(",", state.Nodes.Select(n => $"{n.Name}:{n.Status}:{(int)(n.Cpu * 100)}:{(int)Fmt.Percent(n.Mem, n.MaxMem)}"));
         if (sig == _navSignature) return;
@@ -52,6 +52,8 @@ public sealed partial class MainWindow
             Group(state.Nodes.OrderBy(n => n.Name).Select(NodeItem));
         }
 
+        Item("docker", "\uF158", "Docker", count: DockerCount(), expanded: OnDocker ? true : null, selected: _navKey == "docker");
+        if (OnDocker) Group(DockerItems());
         Item("images", "\uE958", "Storage & images");
         Item("backups", "\uE74E", "Backups");
         Item("activity", "\uE9D9", "Activity", count: running > 0 ? $"{running} running" : null);
@@ -79,6 +81,51 @@ public sealed partial class MainWindow
             row.Children.Add(load);
             NodeStatusPanel.Children.Add(row);
         }
+    }
+
+    /// <summary>Beside Docker: running containers, or that setup is going on.</summary>
+    private static string? DockerCount()
+    {
+        var d = AppState.Current.Docker;
+        return d.SettingUp ? "setting up" : d.Session is null ? null : d.Containers.Count(c => c.IsRunning).ToString();
+    }
+
+    private bool OnDocker => _navKey is "container" or "stack";
+
+    /// <summary>Every stack with its containers under it, then the ones on their own.</summary>
+    private IEnumerable<FrameworkElement> DockerItems()
+    {
+        var d = AppState.Current.Docker;
+        foreach (var s in d.AllStacks)
+        {
+            yield return DockerItem(s.Name, "stack", 26, s.Running > 0 && !s.Failed ? "PdcRunningBrush" : s.Failed ? "PdcDangerBrush" : null, s.Containers.Count == 0 ? "" : $"{s.Running}/{s.Containers.Count}");
+            foreach (var c in s.Containers) yield return DockerItem(c.Name, "container", 42, c.IsRunning ? "PdcRunningBrush" : c.Failed ? "PdcDangerBrush" : null, "", s.NameOf(c));
+        }
+        foreach (var c in d.Containers.Where(c => c.Stack.Length == 0)) yield return DockerItem(c.Name, "container", 26, c.IsRunning ? "PdcRunningBrush" : c.Failed ? "PdcDangerBrush" : null, "");
+    }
+
+    private Button DockerItem(string name, string key, double indent, string? brush, string count, string? label = null)
+    {
+        var on = _navKey == key && Equals(_navArg, name);
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var dot = new Ellipse { Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center };
+        if (brush is not null) dot.Fill = Res(brush);
+        else { dot.Stroke = Res("PdcStoppedBrush"); dot.StrokeThickness = 1; }
+        grid.Children.Add(dot);
+        var text = new TextBlock { Text = label ?? name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = key == "stack" ? FontWeights.SemiBold : FontWeights.Normal };
+        // A service's container can be called something else.
+        if (label is not null && label != name) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $" ({name})", FontSize = 12, Foreground = Res("PdcTextSecondaryBrush") });
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        var n = new TextBlock { Text = count, FontSize = 11, FontFamily = (FontFamily)Application.Current.Resources["PdcMonoFont"], Foreground = Res("PdcTextSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(n, 2);
+        grid.Children.Add(n);
+        var b = NavButton(grid, on, new Thickness(indent, 5, 10, 5), () => Navigate(key, name));
+        ToolTipService.SetToolTip(b, label is null || label == name ? name : $"{label} (container {name})");
+        return b;
     }
 
     private void Group(IEnumerable<FrameworkElement> items)

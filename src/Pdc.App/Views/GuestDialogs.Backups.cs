@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Pdc.App.Services;
+using Pdc.App.Views.Kit;
 using Pdc.Core.Models;
 
 namespace Pdc.App.Views;
@@ -185,13 +186,13 @@ public static partial class GuestDialogs
 
     public static async Task<bool> BackupNotesAsync(XamlRoot root, string node, BackupItem b)
     {
-        var box = new TextBox { Text = b.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, PlaceholderText = "What's in this backup" };
+        var box = new TextBox { AcceptsReturn = true, Text = b.Notes ?? "", TextWrapping = TextWrapping.Wrap, MinHeight = 80, PlaceholderText = "What's in this backup" };
         var form = new StackPanel { Spacing = 12 };
         form.Children.Add(box);
         if (!await ShowFormAsync(root, $"Notes: {b.FileName}", form, "Save")) return false;
         try
         {
-            await State.Client!.SetBackupAttributesAsync(node, b.Storage, b.VolId, box.Text.Trim(), null);
+            await State.Client!.SetBackupAttributesAsync(node, b.Storage, b.VolId, Ui.Lines(box.Text).Trim(), null);
             return true;
         }
         catch (Exception ex) { State.Error("Notes", ex.Message); return false; }

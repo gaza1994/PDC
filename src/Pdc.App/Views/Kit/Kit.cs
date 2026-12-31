@@ -8,6 +8,9 @@ namespace Pdc.App.Views.Kit;
 /// <summary>Small building blocks shared by the generic sections and pages.</summary>
 public static class Ui
 {
+    /// <summary>What a multi-line box holds, with normal line breaks (WinUI hands back bare \r). Set AcceptsReturn before Text, or only the first line is kept.</summary>
+    public static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
     public static AppState State => AppState.Current;
     public static Style Style(string key) => (Style)Application.Current.Resources[key];
     public static Brush Brush(string key) => (Brush)Application.Current.Resources[key];

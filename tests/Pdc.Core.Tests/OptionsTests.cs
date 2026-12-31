@@ -33,6 +33,18 @@ public class OptionsTests
     }
 
     [Fact]
+    public void Notes_keep_every_line_and_are_only_sent_when_changed()
+    {
+        var o = Vm(("description", "one\ntwo\n"));
+        o.Notes = "one\rtwo"; // as WinUI's text box hands it back
+        Assert.False(o.Changes().ContainsKey("description"));
+        o.Notes = "one\rtwo\rthree";
+        Assert.Equal("one\ntwo\nthree", o.Changes()["description"]);
+        o = Vm(("description", "one\r\ntwo\r\n")); // saved by something else, with Windows line endings
+        Assert.False(o.Changes().ContainsKey("description"));
+    }
+
+    [Fact]
     public void Cleared_values_are_deleted()
     {
         var o = Vm(("description", "old notes"), ("startup", "order=1"));

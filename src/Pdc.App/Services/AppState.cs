@@ -33,8 +33,12 @@ public sealed class AppState
     /// <summary>Raised on the UI thread when a task starts or ends (for busy indicators).</summary>
     public event EventHandler? TasksChanged;
 
+    /// <summary>The Docker machine for this connection, if one has been set up.</summary>
+    public DockerService Docker { get; }
+
     private AppState()
     {
+        Docker = new DockerService(this);
         Settings = Store.Load();
         Tools = ToolLocator.Detect(Settings.RemoteViewerPath, Settings.PreferWindowsTerminal);
         Launcher = new ConsoleLauncher(Tools);
@@ -49,6 +53,7 @@ public sealed class AppState
 
     public void SetClient(PveClient client)
     {
+        Docker.Disconnect();
         Client?.Dispose();
         Client = client;
         Settings.LastProfileId = client.Profile.Id;
@@ -57,6 +62,7 @@ public sealed class AppState
 
     public void Disconnect()
     {
+        Docker.Disconnect();
         Client?.Dispose();
         Client = null;
         Guests = [];

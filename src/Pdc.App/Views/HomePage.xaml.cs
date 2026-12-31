@@ -41,6 +41,7 @@ public sealed partial class HomePage : Page
     {
         _state.InventoryChanged += OnChanged;
         _state.TasksChanged += OnChanged;
+        _state.Docker.Changed += Render;
         _slow.Start();
         Render();
         _ = LoadSlowAsync();
@@ -50,6 +51,7 @@ public sealed partial class HomePage : Page
     {
         _state.InventoryChanged -= OnChanged;
         _state.TasksChanged -= OnChanged;
+        _state.Docker.Changed -= Render;
         _slow.Stop();
     }
 
@@ -331,6 +333,7 @@ public sealed partial class HomePage : Page
             issues.Add(new(days < 7 ? "bad" : "warn", days < 0 ? $"The certificate on {node} has expired" : $"The certificate on {node} expires in {days} day{(days == 1 ? "" : "s")}", "Renew", () => App.MainWindow?.Navigate("host", node, "certs")));
         foreach (var s in _storages.Where(s => Fmt.Percent(s.Total - s.Avail, s.Total) >= 85))
             issues.Add(new(Fmt.Percent(s.Total - s.Avail, s.Total) >= 95 ? "bad" : "warn", $"Storage {s.Storage} is {Fmt.Percent(s.Total - s.Avail, s.Total):0}% full", "Storage", () => Go("images")));
+        AddDocker(issues);
         var since = DateTime.Now.AddHours(-24);
         foreach (var t in _state.Tasks.Where(t => !t.IsRunning && !t.Succeeded && t.Started >= since && !AppState.IsConsoleTask(t.Type)).Take(3))
             issues.Add(new("bad", $"{t.Title} failed: {t.Status}", "Activity", () => Go("activity")));
@@ -343,6 +346,23 @@ public sealed partial class HomePage : Page
         for (var i = 0; i < issues.Count; i++) list2.Children.Add(IssueRow(issues[i], i == issues.Count - 1));
         var card = Card("\uE7BA", issues.Count == 0 ? "Needs attention" : $"Needs attention · {issues.Count}", list2);
         return card;
+    }
+
+    private void AddDocker(List<Issue> issues)
+    {
+        var d = _state.Docker;
+        if (d.Machine is not { Ready: true } m) return;
+        void Docker(string? tab = null) => App.MainWindow?.Navigate("docker", null, tab);
+        // A machine that's switched off isn't a problem; one that's on but doesn't answer is.
+        if (d.Session is null && d.ConnectError is not null && (m.VmId == 0 || d.Vm is { IsRunning: true }))
+            issues.Add(new("warn", $"PDC can't reach the Docker machine {m.Name}", "Docker", () => Docker()));
+        var failed = d.Containers.Where(c => c.Failed).ToList();
+        foreach (var c in failed.Take(failed.Count > 3 ? 2 : 3))
+            issues.Add(new("bad", c.State == "restarting" ? $"Container {c.Name} keeps restarting" : $"Container {c.Name} stopped with an error", "See its log", () => App.MainWindow?.Navigate("container", c.Name, "logs")));
+        if (failed.Count > 3) issues.Add(new("bad", $"{failed.Count - 2} more containers stopped with an error", "Containers", () => Docker("containers")));
+        foreach (var t in d.Tight) issues.Add(new("warn", $"Docker machine {m.Name}: {t}", "Look", () => Docker("overview")));
+        if (d.Newer.Count > 0)
+            issues.Add(new("info", d.Newer.Count == 1 ? $"The image {d.Newer[0].Name} has a newer version" : $"{d.Newer.Count} Docker images have newer versions", "Look", () => Docker("images")));
     }
 
     private static Grid IssueRow(Issue i, bool last)

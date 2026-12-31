@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Pdc.App.Services;
+using Pdc.Core.Docker;
 using Pdc.Core.Models;
 using Windows.System;
 
@@ -38,7 +39,7 @@ internal sealed class CommandPalette
         _window = window;
         _box = new TextBox
         {
-            PlaceholderText = "Search guests, hosts, pages and actions…", FontSize = 16, BorderThickness = new Thickness(0),
+            PlaceholderText = "Search guests, containers, hosts, pages and actions…", FontSize = 16, BorderThickness = new Thickness(0),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), VerticalAlignment = VerticalAlignment.Center,
         };
         _box.Resources["TextControlBackgroundFocused"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -92,6 +93,8 @@ internal sealed class CommandPalette
     {
         _box.Text = "";
         Fill();
+        // Containers are only checked now and then while no Docker page is open.
+        _ = _state.Docker.RefreshContainersAsync();
         _box.Focus(FocusState.Programmatic);
     }
 
@@ -115,6 +118,8 @@ internal sealed class CommandPalette
             }
             else if (q.Length == 0)
                 entries.AddRange(_state.Guests.Where(g => g.IsRunning).OrderBy(g => g.VmId).Take(8).Select(g => GuestEntry(g) with { Group = "RUNNING GUESTS" }));
+
+            if (q.Length > 0) entries.AddRange(DockerMatches(q, withActions: guests.Count == 0));
 
             foreach (var n in _state.Nodes.Where(n => Has(n.Name, q)))
             {
@@ -207,12 +212,69 @@ internal sealed class CommandPalette
         yield return A("\uE8A7", "Open page", "", null, () => Go("guest", g.VmId));
     }
 
+    // ---------------------------------------------------------------- Docker
+
+    private static int Score(string name, string q) =>
+        name.Equals(q, StringComparison.OrdinalIgnoreCase) ? 90 : name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 80 : name.Contains(q, StringComparison.OrdinalIgnoreCase) ? 60 : 0;
+
+    /// <summary>Stacks and containers. The best one gets its actions, unless a guest already has them.</summary>
+    private IEnumerable<Entry> DockerMatches(string q, bool withActions)
+    {
+        var d = _state.Docker;
+        var stacks = d.AllStacks.Select(s => (Score: Score(s.Name, q), Stack: (DockerStack?)s, Container: (DockerContainer?)null));
+        var found = stacks.Concat(d.Containers.Select(c => (Score: Math.Max(Score(c.Name, q), Score(c.Service, q)), Stack: (DockerStack?)null, Container: (DockerContainer?)c)))
+            .Where(x => x.Score > 0).OrderByDescending(x => x.Score).ThenBy(x => x.Stack is null).ToList();
+        foreach (var (_, s, c) in found.Take(6))
+            yield return s is not null
+                ? new("DOCKER", s.Running > 0 ? "●" : "○", s.Name, $"stack · {s.Running} of {s.Containers.Count} running", null, () => Go("stack", s.Name))
+                : new("DOCKER", c!.IsRunning ? "●" : "○", c.Name, $"container{(c.Stack.Length > 0 ? $" in {c.Stack}" : "")} · {(c.Failed ? "failed" : c.IsRunning ? "running" : "stopped")}", null, () => Go("container", c.Name));
+        if (!withActions || found.Count == 0) yield break;
+        foreach (var e in found[0].Stack is { } best ? StackActions(best) : ContainerActions(found[0].Container!)) yield return e;
+    }
+
+    private IEnumerable<Entry> ContainerActions(DockerContainer c)
+    {
+        var d = _state.Docker;
+        Entry A(string glyph, string title, string hint, Func<Task> run) => new($"ACTIONS FOR {c.Name.ToUpperInvariant()}", glyph, title, hint, null, run);
+        Task Tab(string tab) { _window.Navigate("container", c.Name, tab); return Task.CompletedTask; }
+        if (c.IsRunning)
+        {
+            if (c.Ports.FirstOrDefault(p => p.IsTcp) is { } web) yield return A("\uE774", $"Open :{web.Public}", "in your browser", () => { DockerUi.OpenLink(d.Link(web)); return Task.CompletedTask; });
+            yield return A("\uE756", "Shell", "inside the container", () => { d.OpenTerminal(c.Name, "pdc-shell", c.Id[..12]); return Task.CompletedTask; });
+        }
+        yield return A("\uE9D9", "Logs", "", () => Tab("logs"));
+        if (c.IsRunning)
+        {
+            yield return A("\uE72C", "Restart", "", () => d.ActAsync(c, "restart"));
+            yield return A("\uE71A", "Stop", "", () => d.ActAsync(c, "stop"));
+        }
+        else yield return A("\uE768", "Start", "", () => d.ActAsync(c, "start"));
+        yield return A("\uE8A7", "Open page", "", () => Tab("summary"));
+    }
+
+    private IEnumerable<Entry> StackActions(DockerStack s)
+    {
+        Entry A(string glyph, string title, Func<Task> run) => new($"ACTIONS FOR {s.Name.ToUpperInvariant()}", glyph, title, "", null, run);
+        Task Tab(string tab) { _window.Navigate("stack", s.Name, tab); return Task.CompletedTask; }
+        Task Act(string action) => _state.Docker.WithStackAsync(s.Name, action, x => x.ActAsync(s, action));
+        yield return A("\uE8A7", "Open page", () => Tab("summary"));
+        yield return A("\uE70F", "Edit its compose file", () => Tab("compose"));
+        yield return A("\uE9D9", "Logs", () => Tab("logs"));
+        if (s.Running < s.Containers.Count || s.Containers.Count == 0) yield return A("\uE768", "Start", () => Act("start"));
+        if (s.Running > 0)
+        {
+            yield return A("\uE72C", "Restart", () => Act("restart"));
+            yield return A("\uE71A", "Stop", () => Act("stop"));
+        }
+    }
+
     private IEnumerable<Entry> Pages()
     {
         Entry P(string glyph, string title, string hint, string key) => new("GO TO", glyph, title, hint, null, () => Go(key, null));
         yield return P("\uE80F", "Home", "overview", "home");
         yield return P("\uE7F4", "Guests", "all VMs and containers", "guests");
         yield return P("\uE968", "Hosts", "nodes", "hosts");
+        yield return P("\uF158", "Docker", "containers, and the machine they run on", "docker");
         yield return P("\uE958", "Storage & images", "ISOs, templates, downloads", "images");
         yield return P("\uE74E", "Backups", "backups, restore, jobs", "backups");
         yield return P("\uE9D9", "Activity", "tasks", "activity");
@@ -229,6 +291,15 @@ internal sealed class CommandPalette
         yield return C("\uE753", "New VM from cloud image…", "Debian, Ubuntu, Rocky…", null, () => GuestDialogs.CloudImageVmAsync(root));
         yield return C("\uE8C8", "Clone from template…", "", null, () => GuestDialogs.CloneAsync(root, null));
         yield return C("\uE74E", "Back up guests…", "back up now", null, () => GuestDialogs.BackupNowAsync(root, null));
+        var docker = _state.Docker;
+        if (docker.Session is not null)
+        {
+            yield return C("\uF158", "New stack…", "Docker, from a compose file or a form", null, () => Go("stack", null));
+            yield return C("\uF158", "New Docker container…", "on its own", null, () => ContainerDialog.NewAsync(root, docker));
+            yield return C("\uE756", $"Shell on {docker.Machine!.Name}", "the Docker machine itself", null, () => { docker.OpenTerminal(docker.Machine!.Name); return Task.CompletedTask; });
+        }
+        foreach (var m in docker.Machines.Where(m => m != docker.Machine))
+            yield return C("\uF158", $"Switch to {m.Name}", "Docker machine", null, async () => { await DockerPage.SwitchToAsync(root, docker, m); await Go("docker", null); });
         yield return C("\uE72C", "Refresh", "reload everything", "F5", () => _state.RefreshAsync());
         yield return C("\uE7E8", "Disconnect", "sign out", null, () => { _state.Disconnect(); _window.ShowLogin(); return Task.CompletedTask; });
     }
@@ -277,7 +348,7 @@ internal sealed class CommandPalette
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         UIElement icon = e.Glyph is "●" or "○"
-            ? StatusDot(e.Guest!, e.Glyph == "●")
+            ? StatusDot(e.Glyph == "●")
             : new FontIcon { Glyph = e.Glyph, FontSize = 13, Foreground = Res("PdcTextSecondaryBrush") };
         g.Children.Add(icon);
         var title = new TextBlock { Text = e.Title, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
@@ -295,7 +366,7 @@ internal sealed class CommandPalette
         return new Border { Child = g, Padding = new Thickness(10, 8, 10, 8), CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
     }
 
-    private static Ellipse StatusDot(Guest g, bool running)
+    private static Ellipse StatusDot(bool running)
     {
         var dot = new Ellipse { Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         if (running) dot.Fill = Res("PdcRunningBrush");

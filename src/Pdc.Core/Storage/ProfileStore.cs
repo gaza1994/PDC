@@ -16,6 +16,10 @@ public sealed class AppSettings
     public string GuestSshUser { get; set; } = "root";
     /// <summary>Where to look for PDC updates (a folder, a web address or a GitHub repo). Empty: the one built in.</summary>
     public string? UpdateSource { get; set; }
+    /// <summary>Docker machines PDC made, including one that's still being set up.</summary>
+    public List<Docker.DockerMachine> DockerMachines { get; set; } = [];
+    /// <summary>Where you're signed in to download private images. The tokens are in Credential Manager.</summary>
+    public List<Docker.RegistryAccount> Registries { get; set; } = [];
 }
 
 /// <summary>Settings as JSON in %LOCALAPPDATA%\PDC\settings.json. Holds no secrets.</summary>

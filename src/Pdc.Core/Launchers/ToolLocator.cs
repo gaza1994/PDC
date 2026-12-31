@@ -4,6 +4,7 @@ namespace Pdc.Core.Launchers;
 public sealed class ToolLocator
 {
     public string Ssh { get; init; } = "ssh.exe";
+    public string SshKeygen { get; init; } = "ssh-keygen.exe";
     public string Mstsc { get; init; } = "mstsc.exe";
     public string? WindowsTerminal { get; init; }
     public string? RemoteViewer { get; init; }
@@ -16,14 +17,16 @@ public sealed class ToolLocator
     public static ToolLocator Detect(string? remoteViewerOverride = null, bool preferWindowsTerminal = true)
     {
         var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        var ssh = FirstExisting(Path.Combine(system, "OpenSSH", "ssh.exe")) ?? FindOnPath("ssh.exe") ?? "ssh.exe";
+        // PDC_SSH points at another ssh client (the demo uses it to stand in for a Docker machine).
+        var ssh = FirstExisting(Environment.GetEnvironmentVariable("PDC_SSH")) ?? FirstExisting(Path.Combine(system, "OpenSSH", "ssh.exe")) ?? FindOnPath("ssh.exe") ?? "ssh.exe";
+        var keygen = FirstExisting(Path.Combine(system, "OpenSSH", "ssh-keygen.exe")) ?? FindOnPath("ssh-keygen.exe") ?? "ssh-keygen.exe";
         var mstsc = FirstExisting(Path.Combine(system, "mstsc.exe")) ?? "mstsc.exe";
         var wt = preferWindowsTerminal
             ? FirstExisting(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe"))
               ?? FindOnPath("wt.exe")
             : null;
         var rv = FirstExisting(remoteViewerOverride) ?? FindOnPath("remote-viewer.exe") ?? FindVirtViewer();
-        return new ToolLocator { Ssh = ssh, Mstsc = mstsc, WindowsTerminal = wt, RemoteViewer = rv };
+        return new ToolLocator { Ssh = ssh, SshKeygen = keygen, Mstsc = mstsc, WindowsTerminal = wt, RemoteViewer = rv };
     }
 
     private static string? FindVirtViewer()

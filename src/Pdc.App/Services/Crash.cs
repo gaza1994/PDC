@@ -75,7 +75,7 @@ public static class Crash
             panel.Children.Add(new TextBlock { Text = intro, TextWrapping = TextWrapping.Wrap });
             var box = new TextBox
             {
-                Text = details, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
+                AcceptsReturn = true, Text = details, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
                 FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12,
                 Height = 220,
             };

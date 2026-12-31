@@ -17,6 +17,7 @@ public sealed partial class MainWindow : Window
     {
         ["home"] = typeof(HomePage),
         ["hosts"] = typeof(HostsPage),
+        ["docker"] = typeof(DockerPage),
         ["images"] = typeof(ImagesPage),
         ["backups"] = typeof(BackupsPage),
         ["datacenter"] = typeof(DatacenterPage),
@@ -57,7 +58,8 @@ public sealed partial class MainWindow : Window
         var key = string.Join(";", rects.Select(r => $"{r.X},{r.Y},{r.Width},{r.Height}"));
         if (key == _passthroughKey) return;
         _passthroughKey = key;
-        InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, rects.ToArray());
+        if (AppWindow is not { } window) return; // closing: layout still runs once more
+        InputNonClientPointerSource.GetForWindowId(window.Id).SetRegionRects(NonClientRegionKind.Passthrough, rects.ToArray());
     }
 
     public MainWindow()
@@ -94,6 +96,9 @@ public sealed partial class MainWindow : Window
         // Task history and progress, from PDC and anywhere else (web UI, other users, backups).
         _taskTimer.Tick += async (_, _) => await AppState.Current.SyncTasksAsync();
 
+        state.Docker.Changed += () => { if (Sidebar.Visibility == Visibility.Visible) RebuildNav(); };
+        Closed += (_, _) => state.Docker.Disconnect();
+
         AddHotkeys();
         ShowLogin();
     }
@@ -121,6 +126,7 @@ public sealed partial class MainWindow : Window
         _navSignature = "";
         Navigate("home");
         _ = AppState.Current.SyncTasksAsync();
+        _ = AppState.Current.Docker.ConnectAsync();
         _taskTimer.Start();
     }
 
@@ -131,7 +137,7 @@ public sealed partial class MainWindow : Window
     public void OpenGuest(int vmid) => Navigate("guest", vmid);
 
     /// <summary>
-    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), images, backups,
+    /// Goes to a place in the app: home, guests, guest (vmid), hosts, host (node), docker, container (name), stack (name, or none for a new one), images, backups,
     /// activity, datacenter or settings. The sidebar follows: Guests opens out on a guest's page,
     /// Hosts on a host's page. For a host, <paramref name="tab"/> picks the tab to open on (e.g. "updates").
     /// </summary>
@@ -151,6 +157,19 @@ public sealed partial class MainWindow : Window
             case "host" when arg is string node:
                 if (!(ContentFrame.Content is HostPage hp && hp.Node == node)) ContentFrame.Navigate(typeof(HostPage), node);
                 if (tab is not null && ContentFrame.Content is HostPage page) page.ShowTab(tab);
+                break;
+            case "container" when arg is string c:
+                if (ContentFrame.Content is not ContainerPage) ContentFrame.Navigate(typeof(ContainerPage), c);
+                (ContentFrame.Content as ContainerPage)?.Show(c, tab);
+                break;
+            case "stack":
+                // Without a name: a new one.
+                if (ContentFrame.Content is not StackPage) ContentFrame.Navigate(typeof(StackPage), arg);
+                (ContentFrame.Content as StackPage)?.Show(arg as string ?? "", tab ?? (_navKey == "stack" ? null : "summary"));
+                break;
+            case "docker" when tab is not null:
+                if (ContentFrame.Content is DockerPage dp) dp.ShowTab(tab);
+                else ContentFrame.Navigate(typeof(DockerPage), tab);
                 break;
             default:
                 if (!_pages.TryGetValue(key, out var type)) return;

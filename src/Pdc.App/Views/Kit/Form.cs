@@ -66,7 +66,7 @@ public static class Form
             switch (f.Kind)
             {
                 case FieldKind.Multiline:
-                    var ml = new TextBox { Header = f.Label, Text = initial, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 260, PlaceholderText = f.Placeholder ?? "" };
+                    var ml = new TextBox { Header = f.Label, AcceptsReturn = true, Text = initial, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxHeight = 260, PlaceholderText = f.Placeholder ?? "" };
                     ScrollViewer.SetVerticalScrollBarVisibility(ml, ScrollBarVisibility.Auto);
                     box = ml;
                     break;
@@ -75,7 +75,7 @@ public static class Form
                     {
                         Header = f.Label, PlaceholderText = f.Placeholder ?? "",
                         Value = double.TryParse(initial, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : double.NaN,
-                        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+                        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
                     };
                     break;
                 case FieldKind.Bool:
@@ -142,7 +142,7 @@ public static class Form
 
         string Read(Field f, FrameworkElement box) => box switch
         {
-            TextBox t => t.Text.Trim(),
+            TextBox t => Ui.Lines(t.Text).Trim(),
             PasswordBox p => p.Password,
             NumberBox n => double.IsNaN(n.Value) ? "" : n.Value.ToString(CultureInfo.InvariantCulture),
             ToggleSwitch s => s.IsOn ? f.TrueValue : f.FalseValue,

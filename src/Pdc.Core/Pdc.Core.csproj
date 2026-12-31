@@ -5,6 +5,9 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Pdc.Core.Tests" />
   </ItemGroup>
 </Project>
