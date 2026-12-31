@@ -18,7 +18,7 @@ public sealed record LxcRunResult(int? Code, string Output);
 /// </summary>
 public static partial class LxcRun
 {
-    [GeneratedRegex(@"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")] private static partial Regex Escapes();
+    [GeneratedRegex(@"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[0-?@-Z\\-_]")] private static partial Regex Escapes();
 
     /// <summary>
     /// The lines to type. They don't end with "exit": when its shell goes, the node's terminal drops whatever
@@ -43,8 +43,11 @@ public static partial class LxcRun
         start += 4 + mark.Length;
         var end = seen.IndexOf("PDCE" + mark + ":", start, StringComparison.Ordinal);
         var code = end < 0 ? null : Regex.Match(seen[(end + 5 + mark.Length)..], @"^(\d+):") is { Success: true } m ? int.Parse(m.Groups[1].Value) : (int?)null;
-        var text = Escapes().Replace(seen[start..(end < 0 ? seen.Length : end)], "").Replace("\r\n", "\n");
-        return new(code, Regex.Replace(text, @"[^\n]*\r(?!\n)", "").Trim('\n', '\r'));
+        var text = Escapes().Replace(seen[start..(end < 0 ? seen.Length : end)], "");
+        // Every terminal on the way adds a \r to a line's end, so there can be several. Any other \r means that
+        // what follows is written over the line, as progress is.
+        text = Regex.Replace(text, @"\r+\n", "\n");
+        return new(code, Regex.Replace(text, @"[^\n]*\r(?=[^\r\n])", "").Trim('\n', '\r'));
     }
 
     /// <summary>The newest part of what it has printed so far, without half an end mark.</summary>

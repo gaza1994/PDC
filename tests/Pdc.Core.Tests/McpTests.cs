@@ -459,6 +459,19 @@ public sealed partial class McpTests : IDisposable
     }
 
     [Fact]
+    public void Keeps_lines_that_came_through_several_terminals()
+    {
+        // Each terminal on the way adds a \r: apt has one for dpkg, pct exec has one, and so does the host's shell.
+        const string apt = "PDCBabc\r\nReading package lists... 0%\r\rReading package lists... Done\r\r\r\n"
+            + "\u001b7Setting up curl (8.14.1-2) ...\r\r\r\n\u001b8\r\r\n0 upgraded\r\r\nPDCEabc:0:\r\n";
+        var want = "Reading package lists... Done\nSetting up curl (8.14.1-2) ...\n\n0 upgraded";
+        Assert.Equal(new LxcRunResult(0, want), LxcRun.Read(apt, "abc"));
+        Assert.Equal(want, LxcRun.Live(apt, "abc"));
+        // Only what's written over goes, so a line doesn't blink out while the next part is on its way.
+        Assert.Equal("one\n40%", LxcRun.Live("PDCBabc\r\none\r\n20%\r40%\r", "abc"));
+    }
+
+    [Fact]
     public void Shows_a_scripts_output_while_it_runs()
     {
         const string mark = "abc";
