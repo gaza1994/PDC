@@ -225,12 +225,21 @@ internal sealed partial class StackEditor
         _yamlScroll.ChangeView(null, Math.Max(0, _yaml.GetRectFromCharacterIndex(Math.Min(at, Math.Max(0, text.Length - 1)), false).Top - 120), null);
     }
 
-    /// <summary>Tab gives two spaces, and Enter keeps the indentation.</summary>
+    private bool _leaving;
+
+    /// <summary>Tab gives two spaces, and Enter keeps the indentation. Shift+Tab goes back out of the box, and Esc then Tab goes on.</summary>
     private void Keys(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
         if (HintKey(e.Key)) { e.Handled = true; return; }
+        if (e.Key == Windows.System.VirtualKey.Shift) return;
+        var leaving = _leaving;
+        _leaving = e.Key == Windows.System.VirtualKey.Escape;
         string? put = null;
-        if (e.Key == Windows.System.VirtualKey.Tab) put = "  ";
+        if (e.Key == Windows.System.VirtualKey.Tab)
+        {
+            if (leaving || Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            put = "  ";
+        }
         else if (e.Key == Windows.System.VirtualKey.Enter)
         {
             var (text, at) = (_yaml.Text, _yaml.SelectionStart);
@@ -428,6 +437,7 @@ internal sealed partial class StackEditor
             if (fixedRow) { first.IsEnabled = false; second.IsEnabled = false; }
             var x = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 7, 8, 7), IsEnabled = !locked };
             ToolTipService.SetToolTip(x, "Remove");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(x, a.Length > 0 ? $"Remove {a}" : "Remove");
             Grid? line = null;
             x.Click += (_, _) => { if (index < 0) { list.Children.Remove(line); _wrong.Remove(err1); err1.Visibility = Visibility.Collapsed; Problems(); } else if (Try(remove(index), err1)) Form(); };
             line = Line(first, second, x);

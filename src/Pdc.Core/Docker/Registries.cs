@@ -29,6 +29,7 @@ public static partial class Registries
     {
         var h = Regex.Replace(typed.Trim().ToLowerInvariant(), "^https?://", "").Split('/')[0];
         if (h is "hub.docker.com" or "index.docker.io" or "registry-1.docker.io" or "www.docker.com") h = Hub;
+        if (h.LastIndexOf(':') is >= 0 and var at && int.TryParse(h[(at + 1)..], out var port) && port is 0 or > 65535) return null;
         return Host().IsMatch(h) && (h.Contains('.') || h.Contains(':') || h == "localhost") ? h : null;
     }
 
@@ -36,7 +37,7 @@ public static partial class Registries
     public static string Of(string image)
     {
         var first = image.Contains('/') ? image[..image.IndexOf('/')] : "";
-        return first.Contains('.') || first.Contains(':') || first == "localhost" ? first is "index.docker.io" ? Hub : first : Hub;
+        return first.Contains('.') || first.Contains(':') || first == "localhost" ? first is "index.docker.io" or "registry-1.docker.io" ? Hub : first : Hub;
     }
 
     /// <summary>What the Docker Engine wants in its X-Registry-Auth header.</summary>

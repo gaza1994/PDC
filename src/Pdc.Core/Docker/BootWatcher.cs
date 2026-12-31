@@ -21,7 +21,16 @@ public static class BootWatcher
                 {
                     var session = await client.CreateTermSessionAsync($"{PveClient.GuestPath(g)}/termproxy", "boot", ct: limit.Token);
                     await using var term = await TermProxyConnection.ConnectAsync(session, limit.Token);
-                    seen.Saw(term.InitialOutput.Span);
+                    // True once there's nothing more to wait for.
+                    bool Done(ReadOnlySpan<byte> bytes)
+                    {
+                        var had = seen.Ipv4 is not null;
+                        seen.Saw(bytes);
+                        if (seen.Ipv4 is not null && seen.HostKeys.Count > 0) return true;
+                        if (seen.Ipv4 is not null && !had) limit.CancelAfter(TimeSpan.FromSeconds(45)); // the keys follow shortly, or not at all
+                        return false;
+                    }
+                    if (Done(term.InitialOutput.Span)) return seen;
                     using var pinging = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
                     var ping = Task.Run(async () =>
                     {
@@ -33,12 +42,7 @@ public static class BootWatcher
                     {
                         int n;
                         while ((n = await term.ReceiveAsync(buf, limit.Token)) > 0)
-                        {
-                            var had = seen.Ipv4 is not null;
-                            seen.Saw(buf.AsSpan(0, n));
-                            if (seen.Ipv4 is not null && seen.HostKeys.Count > 0) return seen;
-                            if (seen.Ipv4 is not null && !had) limit.CancelAfter(TimeSpan.FromSeconds(45)); // the keys follow shortly, or not at all
-                        }
+                            if (Done(buf.AsSpan(0, n))) return seen;
                     }
                     finally { pinging.Cancel(); await ping; }
                 }

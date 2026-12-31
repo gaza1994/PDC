@@ -170,9 +170,9 @@ public static partial class StackPack
             if (Text(ListFile) is not { } json) throw new InvalidOperationException("That isn't a stack that PDC exported.");
             var l = JsonSerializer.Deserialize<PackList>(json) ?? throw new JsonException();
             if (l.Format > Format) throw new InvalidOperationException("A newer PDC made that file. Update PDC to import it.");
-            if (l.Name is null || l.Images is null || l.Volumes is null || l.LeftOut is null || Text(ComposeFileName) is not { } compose
+            if (l.Name is null || l.Images is null || l.Volumes is null || l.LeftOut is null || l.Images.Contains(null!) || l.LeftOut.Contains(null!) || Text(ComposeFileName) is not { } compose
                 || (l.Images.Count > 0 && zip.GetEntry(ImagesFile) is null)
-                || l.Volumes.Where((v, i) => !GoodVolume().IsMatch(v.Key ?? "") || !GoodVolume().IsMatch(v.Name ?? "") || zip.GetEntry(Tar(i)) is null).Any()) throw new InvalidDataException("incomplete");
+                || l.Volumes.Where((v, i) => v is null || !GoodVolume().IsMatch(v.Key ?? "") || !GoodVolume().IsMatch(v.Name ?? "") || zip.GetEntry(Tar(i)) is null).Any()) throw new InvalidDataException("incomplete");
             l = l with { EnvNames = (l.EnvNames ?? []).Where(n => EnvFile.IsName(n ?? "")).ToList() };
             return new(path, l, compose, Text(EnvName) ?? "", zip.Entries.Sum(e => e.Length));
         }

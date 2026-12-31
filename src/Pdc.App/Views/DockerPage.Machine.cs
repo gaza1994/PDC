@@ -376,7 +376,9 @@ public sealed partial class DockerPage
         Item("Follow logs in a terminal", () => { Docker.OpenTerminal($"{c.Name} logs", "pdc-logs", c.Id[..12]); return Task.CompletedTask; });
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("Delete…", () => DeleteAsync(XamlRoot, Docker, c));
-        acts.Children.Add(new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 13 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 6, 8, 6), Flyout = menu });
+        var more = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 13 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 6, 8, 6), Flyout = menu };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, $"More for {c.Name}");
+        acts.Children.Add(more);
         foreach (var b in acts.Children.OfType<Button>()) b.IsEnabled = busy is null;
         Put(g, 7, acts);
         return g;

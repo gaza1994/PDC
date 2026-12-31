@@ -91,8 +91,9 @@ public sealed class GuestOptions
         Put("onboot", OnBoot ? "1" : (_raw.ContainsKey("onboot") ? "0" : null));
         Put("startup", Kv(("order", StartupOrder), ("up", StartupUp), ("down", StartupDown)));
         Put("protection", Protection ? "1" : (_raw.ContainsKey("protection") ? "0" : null));
-        var notes = Notes.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd();
-        if (notes != _raw.GetValueOrDefault("description", "").TrimEnd()) Put("description", notes); // PVE adds a line break at the end
+        static string Lines(string s) => s.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd();
+        var notes = Lines(Notes);
+        if (notes != Lines(_raw.GetValueOrDefault("description", ""))) Put("description", notes); // PVE adds a line break at the end
         Put("tags", string.Join(';', Tags.Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct()));
         if (Type == GuestType.Qemu)
         {

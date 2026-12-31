@@ -126,6 +126,8 @@ public sealed class DockerMoveTests : IDisposable
     [InlineData("""{"Format":1,"Name":"x","Images":[],"HasEnv":false,"Volumes":[{"Key":"a","Name":"$(reboot)"}],"LeftOut":[]}""", "damaged")]
     [InlineData("""{"Format":1,"Name":"x","Images":[],"HasEnv":false,"Volumes":[{"Key":"a","Name":"a"}],"LeftOut":[]}""", "damaged")]
     [InlineData("""{"Format":2,"Name":"x"}""", "newer PDC")]
+    [InlineData("""{"Format":1,"Name":"x","Images":[],"HasEnv":false,"Volumes":[null],"LeftOut":[]}""", "damaged")]
+    [InlineData("""{"Format":1,"Name":"x","Images":[null],"HasEnv":false,"Volumes":[],"LeftOut":[]}""", "damaged")]
     [InlineData("nonsense", "damaged")]
     [InlineData(null, "isn't a stack")]
     public void Refuses_files_that_arent_right(string? list, string why)
@@ -162,6 +164,7 @@ public sealed class DockerMoveTests : IDisposable
     [InlineData("ghcr.io/me/app:1", "ghcr.io")]
     [InlineData("localhost:5000/app", "localhost:5000")]
     [InlineData("nas:5000/app", "nas:5000")]
+    [InlineData("registry-1.docker.io/me/app", "docker.io")]
     public void Knows_where_an_image_comes_from(string image, string host) => Assert.Equal(host, Registries.Of(image));
 
     [Theory]
@@ -170,6 +173,9 @@ public sealed class DockerMoveTests : IDisposable
     [InlineData("nas:5000", "nas:5000")]
     [InlineData("nonsense", null)]
     [InlineData("a b.c", null)]
+    [InlineData("nas.example.com:65535", "nas.example.com:65535")]
+    [InlineData("nas.example.com:65536", null)]
+    [InlineData("nas.example.com:0", null)]
     public void Cleans_an_address(string typed, string? host) => Assert.Equal(host, Registries.Clean(typed));
 
     [Fact]

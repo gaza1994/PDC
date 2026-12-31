@@ -40,6 +40,8 @@ public class OptionsTests
         Assert.False(o.Changes().ContainsKey("description"));
         o.Notes = "one\rtwo\rthree";
         Assert.Equal("one\ntwo\nthree", o.Changes()["description"]);
+        o = Vm(("description", "one\r\ntwo\r\n")); // saved by something else, with Windows line endings
+        Assert.False(o.Changes().ContainsKey("description"));
     }
 
     [Fact]
