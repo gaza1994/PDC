@@ -314,6 +314,36 @@ def serve_console(handler, shell=False):
         pass
 
 
+def claude(body):
+    """A pretend Claude for "Ask PDC": it knows two tricks, and follows the API's shape."""
+    last = body["messages"][-1]["content"]
+    said = last if isinstance(last, str) else " ".join(b.get("text", "") for b in last)
+    results = [] if isinstance(last, str) else [b for b in last if b["type"] == "tool_result"]
+    time.sleep(1)
+    n = len(body["messages"])
+
+    def use(tool, **args):
+        return {"type": "tool_use", "id": f"toolu_{n}", "name": tool, "input": args}
+    text = lambda t: {"type": "text", "text": t, "citations": None}
+    if results:
+        r = results[0]["content"]
+        r = r if isinstance(r, str) else " ".join(b.get("text", "") for b in r)
+        if "rejected" in r:
+            blocks = [text("No problem, I've left it alone. What would you like instead?")]
+        elif r.startswith("Request"):
+            blocks = [text("That's done. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+        else:
+            blocks = [text("dev-workstation uses the most, then nas. Neither is close to its limit. (I'm the demo's pretend Claude, so this answer is always the same.)")]
+    elif re.search(r"\b(make|create|spin)\b", said, re.I):
+        blocks = [text("I'll set up a small Debian container for that."),
+                  use("create_container", name="scratch", template="debian", memory_mb=1024, reason="You asked for a small container to try things in.")]
+    else:
+        blocks = [text("I'll have a look."), use("list_guests")]
+    return {"id": f"msg_{n}", "type": "message", "role": "assistant", "model": body["model"], "content": blocks,
+            "stop_reason": "tool_use" if blocks[-1]["type"] == "tool_use" else "end_turn", "stop_sequence": None, "stop_details": None,
+            "container": None, "context_management": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+
+
 class Engine(BaseHTTPRequestHandler):
     """Just enough of the Docker Engine API, plus /demo for the pretend ssh."""
     protocol_version = "HTTP/1.1"
@@ -392,6 +422,8 @@ class Engine(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n)) if n else {}
         p = url.path.strip("/").split("/")
+        if url.path == "/v1/messages":
+            return self._send(200, claude(body))
         if self.path == "/auth":
             time.sleep(1)
             bad = "bad" in body["password"]

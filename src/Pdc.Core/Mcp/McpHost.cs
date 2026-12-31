@@ -39,6 +39,8 @@ public sealed class McpHost
     public List<McpEntry> Entries { get; }
     /// <summary>Apps that connected and haven't been answered yet.</summary>
     public List<McpApp> Strangers { get; } = [];
+    /// <summary>Apps the user said no to. They aren't asked about again until MCP is turned on again or PDC restarts.</summary>
+    private readonly List<McpApp> _refused = [];
     public IEnumerable<McpEntry> Waiting => Entries.Where(e => e.State == EntryState.Waiting);
 
     /// <summary>Something on the MCP page is different.</summary>
@@ -58,6 +60,7 @@ public sealed class McpHost
     {
         if (Settings.On == on) return;
         Settings.On = on;
+        _refused.Clear();
         if (!on)
         {
             foreach (var e in Waiting.Where(e => e.AppKey != OwnApp.Key).ToList()) End(e, EntryState.Rejected, "MCP was turned off in PDC.");
@@ -77,7 +80,7 @@ public sealed class McpHost
         var seen = new McpApp { Name = AiText.Line(name, 60) is { Length: > 0 } n ? n : "An AI app", Program = program };
         // Nobody else can go by the name of PDC's own chat.
         if (seen.Name.Equals(OwnApp.Name, StringComparison.OrdinalIgnoreCase)) seen.Name += " (another app)";
-        var known = Settings.Apps.Concat(Strangers).FirstOrDefault(a => a.Key == seen.Key);
+        var known = Settings.Apps.Concat(Strangers).Concat(_refused).FirstOrDefault(a => a.Key == seen.Key);
         if (known is not null) return known;
         // Far more than anyone has: something is making them up.
         if (Strangers.Count >= 5) { seen.Refused = true; return seen; }
@@ -91,7 +94,7 @@ public sealed class McpHost
     {
         Strangers.Remove(app);
         if (letIn) { app.Allowed = true; app.Refused = false; Settings.Apps.Add(app); SettingsChanged?.Invoke(); }
-        else app.Refused = true;
+        else { app.Refused = true; _refused.Add(app); }
         Changed?.Invoke();
     }
 

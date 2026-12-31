@@ -53,6 +53,7 @@ public sealed partial class McpTests
         Assert.DoesNotContain("hunter2", text);
         Assert.DoesNotContain("abc123", text);
         Assert.Contains("TOKEN", text); // names, not values
+        Assert.Contains("\"8080:80\"", text);
         var o = System.Text.Json.Nodes.JsonNode.Parse(text)!;
         var changed = ((string)o["compose"]!).Replace("nginx:1", "nginx:2");
         Assert.Contains("read it with get_stack first", (await h.CallAsync(_app, "deploy_stack", A(new { stack = "site", compose = changed, reason = "r" }), Ct)).Text);

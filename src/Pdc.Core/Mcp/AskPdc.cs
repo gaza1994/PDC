@@ -103,7 +103,8 @@ public sealed class AskPdc(McpHost host, Func<string?> key, HttpClient? http = n
     private async Task WorkAsync(string secret, CancellationToken ct)
     {
         // The address is fixed, or a stray ANTHROPIC_BASE_URL could send the key somewhere else.
-        const string home = "https://api.anthropic.com";
+        // PDC_CLAUDE is for the demo server's pretend Claude, so it only counts for this PC.
+        var home = Uri.TryCreate(Environment.GetEnvironmentVariable("PDC_CLAUDE"), UriKind.Absolute, out var demo) && demo.IsLoopback ? demo.ToString().TrimEnd('/') : "https://api.anthropic.com";
         var client = http is null ? new AnthropicClient { ApiKey = secret, BaseUrl = home } : new AnthropicClient { ApiKey = secret, BaseUrl = home, HttpClient = http, MaxRetries = 0 };
         for (var round = 0; round < MostRounds; round++)
         {

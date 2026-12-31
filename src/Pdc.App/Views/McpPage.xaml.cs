@@ -16,7 +16,7 @@ public sealed partial class McpPage : Page
     private readonly PageBanner _banner = new() { Title = "MCP", Glyph = "\uE99A", Art = "mcp" };
     private readonly ToggleSwitch _switch = new() { OnContent = "On", OffContent = "Off", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _filters = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-    private readonly StackPanel _strangers = new() { Spacing = 12 };
+    private readonly StackPanel _strangers = new() { Spacing = 12, Visibility = Visibility.Collapsed };
     private readonly StackPanel _waiting = new() { Spacing = 12 };
     private readonly StackPanel _feed = new() { Spacing = 6 };
     private readonly StackPanel _apps = new() { Spacing = 8 };
@@ -170,6 +170,7 @@ public sealed partial class McpPage : Page
         if (sig == _strangerSignature) return;
         _strangerSignature = sig;
         _strangers.Children.Clear();
+        _strangers.Visibility = Host.Strangers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var a in Host.Strangers.ToList())
         {
             var p = new StackPanel { Spacing = 10 };
@@ -177,7 +178,7 @@ public sealed partial class McpPage : Page
             p.Children.Add(Ui.Label(a.Program.Length > 0 ? $"It was started by {a.Program}. Let it in only if you've just connected it." : "PDC can't tell which program started it. Let it in only if you've just connected it."));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             row.Children.Add(Ui.Button("Let it in", () => { Host.Answer(a, true); return Task.CompletedTask; }, primary: true));
-            row.Children.Add(Ui.Button("Don't", () => { Host.Answer(a, false); return Task.CompletedTask; }));
+            row.Children.Add(Ui.Button("Don't", () => { Host.Answer(a, false); return Task.CompletedTask; }, tip: "PDC won't ask about it again until you turn MCP off and on, or restart PDC."));
             p.Children.Add(row);
             _strangers.Children.Add(new Border { Style = Ui.Style("PdcCard"), BorderBrush = Ui.Brush("PdcAccentBrush"), Padding = new Thickness(16, 14, 16, 14), Child = p });
         }
@@ -188,7 +189,7 @@ public sealed partial class McpPage : Page
     {
         // Ones that were just approved stay until they're finished.
         var now = _show is "All" or "Waiting" ? Host.Entries.Where(e => e.State is EntryState.Waiting or EntryState.Running).OrderBy(e => e.Id).ToList() : [];
-        foreach (var id in _cards.Keys.Where(id => now.All(e => e.Id != id)).ToList()) { _waiting.Children.Remove(_cards[id].View); _cards.Remove(id); }
+        foreach (var id in _cards.Keys.Where(id => now.All(e => e.Id != id)).ToList()) { _waiting.Children.Remove(_cards[id].View); _cards.Remove(id); RequestCard.Moved = Environment.TickCount64; }
         foreach (var e in now)
         {
             if (_cards.TryGetValue(e.Id, out var c)) c.Update();
@@ -343,7 +344,7 @@ public sealed partial class McpPage : Page
             .ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         var command = $"claude mcp add pdc --scope user{(string.IsNullOrEmpty(folder) ? "" : $" --env \"PDC_DATA_DIR={folder}\"")} -- \"{exe}\"";
 
-        var p = new StackPanel { Spacing = 14, Width = 520 };
+        var p = new StackPanel { Spacing = 14, Width = 460 };
         void Part(string title, string about, string text)
         {
             var s = new StackPanel { Spacing = 6 };

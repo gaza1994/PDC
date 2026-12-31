@@ -146,6 +146,16 @@ public sealed partial class McpTests : IDisposable
         h.Disconnect(a);
         Assert.True((await h.CallAsync(a, "list_guests", [], Ct)).Error);
         Assert.NotEqual("Ask PDC", h.Meet("Ask PDC", "").Name);
+        // One that's told no can't keep asking by connecting again.
+        var pushy = h.Meet("Pushy", "p.exe");
+        h.Answer(pushy, false);
+        var before = asked;
+        Assert.Contains("didn't let this app", (await h.CallAsync(h.Meet("Pushy", "p.exe"), "list_guests", [], Ct)).Text);
+        Assert.Equal(before, asked);
+        h.TurnOn(false);
+        h.TurnOn(true);
+        h.Meet("Pushy", "p.exe");
+        Assert.Equal(before + 1, asked);
     }
 
     [Fact]

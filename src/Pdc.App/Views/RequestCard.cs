@@ -20,6 +20,11 @@ internal sealed class RequestCard
     private readonly Border _root = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(16, 14, 16, 14) };
     private string _signature = "";
     private bool _rejecting;
+    private EntryState? _drawn;
+
+    /// <summary>When cards last moved. A click just after that was meant for whatever was there before.</summary>
+    public static long Moved;
+    private static bool JustMoved => Environment.TickCount64 - Moved < 700;
     private readonly TextBox _reason = new() { PlaceholderText = "Why not, or what instead? The AI gets this. You can leave it empty.", MaxLength = 400 };
 
     public FrameworkElement View => _root;
@@ -65,6 +70,8 @@ internal sealed class RequestCard
         var sig = $"{_e.State}|{_e.StepsDone}|{_e.Doing}|{_e.Checking}|{_e.ChangedSince}|{_rejecting}|{(_e.State == EntryState.Waiting ? MinutesLeft : 0)}|{McpHost.Signature(_e.Steps)}";
         if (sig == _signature) return;
         _signature = sig;
+        if (_drawn != _e.State || _e.ChangedSince) Moved = Environment.TickCount64;
+        _drawn = _e.State;
         // The box is used again, so it has to be let go of first.
         if (_reason.Parent is Panel p) p.Children.Remove(_reason);
         _root.BorderBrush = _e.State == EntryState.Waiting ? Rgb(0x6E4517) : Ui.Brush("PdcBorderBrush");
@@ -185,7 +192,7 @@ internal sealed class RequestCard
             var seen = McpHost.Signature(_e.Steps);
             var delete = _e.Steps.Any(s => s.Kind == StepKind.Delete);
             var word = _e.Steps.Count > 1 ? $"Approve all {_e.Steps.Count} steps" : _e.Kind switch { StepKind.Delete => "Approve and delete", StepKind.Run => "Approve and run", _ => "Approve" };
-            var yes = Click(word, async () => await Host.ApproveAsync(_e, seen), primary: !delete);
+            var yes = Click(word, async () => { if (!JustMoved) await Host.ApproveAsync(_e, seen); }, primary: !delete);
             if (delete) { yes.Background = Rgb(0x7A2E29); yes.Foreground = Rgb(0xFFFFFF); }
             row.Children.Add(yes);
             row.Children.Add(Click("Reject…", () => { _rejecting = true; Update(); _reason.Focus(FocusState.Programmatic); }));

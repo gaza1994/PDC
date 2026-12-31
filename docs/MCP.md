@@ -2,7 +2,7 @@
 
 Goal: ask an AI app for something ("make me a Debian VM with nginx on it") and have PDC do it, once you've seen exactly what will happen and approved it in PDC. It's optional and off until you turn it on.
 
-**Status:** planned. Nothing is built yet.
+**Status:** all four parts are built and tried on the demo server with a real MCP client. Still to do: a try on a real host with throwaway guests, with Claude's own apps, and the chat with a real API key.
 
 **Read with:** the MCP mockup in the PDC redesign canvas. Names and numbers in it are made up.
 
@@ -16,7 +16,7 @@ Goal: ask an AI app for something ("make me a Debian VM with nginx on it") and h
 | New AI apps | The first time one connects, PDC asks you whether to let it in | Any program you run could start `pdc-mcp.exe` |
 | Who approves | You, in PDC's window. There is no tool for approving. | The AI must not be able to say yes to itself |
 | What runs | The request PDC stored and showed you, not a new one from the AI | What you approve is what happens |
-| A chat box in PDC | Later, using the same tools | It needs an API key from each person |
+| A chat box in PDC | **Ask PDC**, with the same tools, permissions and approvals | It needs an API key from each person, so it's separate from the switch |
 
 ## The MCP page
 
@@ -75,10 +75,22 @@ A request with several steps follows the strictest of them. A compose file count
 | Create and start | `create_vm` (from a cloud image), `create_container` (LXC), `clone_guest`, `start_guest`, `take_snapshot`, `back_up_guest`, `start_docker` |
 | Change | `change_guest`, `grow_disk`, `stop_guest`, `restart_guest`, `stop_docker`, `restart_docker` |
 | Delete and roll back | `delete_guest`, `roll_back`, `delete_docker` |
-| Run | `run_in_vm` (guest agent), `deploy_stack`, `run_docker_container` |
+| Run | `run_in_vm` (guest agent), `run_in_container` (LXC), `deploy_stack`, `run_docker_container` |
 | Requests | `propose_job` (several steps), `check_request`, `cancel_request` (its own only) |
 
-They call the same code as PDC's buttons, so the same checks and warnings apply. Running a command in an LXC container needs the host's shell, so it isn't in the first version.
+They call the same code as PDC's buttons, so the same checks and warnings apply.
+
+- **`create_vm` installs the guest agent.** Cloud images come without it, and `run_in_vm` needs it. PDC signs in once over SSH with a key made for that VM, installs it, and takes the key out again.
+- **`run_in_container` goes through the host's shell**, because PVE has no API for it. PDC types a fixed `pct exec` line and the script travels as base64, so nothing in it can reach the host. It needs PDC to be signed in as root@pam.
+
+## Ask PDC, the chat
+
+- It uses Claude (`claude-opus-5-6`) through the Claude API, with each person's own key. They pay for what they use. The key is kept in Windows Credential Manager and only ever goes to Anthropic.
+- It works whether the MCP switch is on or off, because adding a key is what turns it on.
+- Requests appear in the chat as the same cards, and in the feed. Claude waits until they're answered.
+- **Stop** takes back a request that's waiting. One that was approved carries on.
+- If Claude's safety checks turn a question down, the API may let another Claude model answer it.
+- The conversation is gone when PDC closes or signs out. The feed keeps what was asked for.
 
 ## Privacy and tricks
 
@@ -92,16 +104,16 @@ They call the same code as PDC's buttons, so the same checks and warnings apply.
 
 Everything is kept for 90 days in `%LOCALAPPDATA%\PDC\mcp`, including rejected requests and what was looked at. It holds what the feed shows, so no secrets PDC knows about. PVE's own Activity shows the tasks as usual, and the two link to each other.
 
-## To prove first
+## Proved, and not yet
 
-1. That AI apps cope with "waiting for approval, check back" and don't just give up or ask again. If they don't, the call can wait up to 45 seconds before answering.
-2. That a packaged `pdc-mcp.exe` survives PDC updating itself while an AI app has it open.
+1. **Not yet:** that AI apps cope with "waiting for approval, check back" and don't just give up or ask again. If they don't, the call can wait up to 45 seconds before answering.
+2. **Proved:** a packaged `pdc-mcp.exe` survives PDC being replaced while an AI app has it open, and connects again by itself. PDC runs it from `%LOCALAPPDATA%\PDC\mcp`, not from its own folder.
 
 ## Build order
 
 1. **Looking, and the page:** `pdc-mcp.exe`, the pipe, letting an app in, the switch, the Look tools and the feed. Useful by itself: "why is my host's memory so high?"
 2. **Asking:** requests, approve and reject, permissions, then create, start, change and stop.
 3. **The sharp ones:** delete, roll back, run and deploy, and jobs with several steps.
-4. **Later:** a chat box in PDC, and commands in LXC containers.
+4. **The extras:** a chat box in PDC, and commands in LXC containers.
 
 Each one gets tests and a pass on the demo server, then a try on a real host with throwaway guests.

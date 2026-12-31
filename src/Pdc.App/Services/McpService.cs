@@ -64,6 +64,7 @@ public sealed class McpService : IMcpWorld
     {
         _clock.Stop();
         Host.EndWaiting("PDC was closed.");
+        if (Host.Settings.Apps.Count > 0) _state.Store.Save(_state.Settings); // when each app was last used
         _pipe.Dispose();
         _notifier.Dispose();
     }

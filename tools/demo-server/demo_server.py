@@ -13,6 +13,7 @@ Then run PDC with a separate settings folder so the demo never touches your real
     $env:PDC_DATA_DIR = "$env:TEMP\\pdc-demo"; .\\PDC.exe
 
 To try the Docker section too, also set PDC_SSH to the full path of tools/demo-server/demo-ssh.cmd.
+To try "Ask PDC" with a pretend Claude, set PDC_CLAUDE to http://127.0.0.1:8007 and use any API key.
 """
 import json
 import math
@@ -491,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("spiceproxy"):
             return self._send(501, {"data": None, "message": "SPICE isn't available on the demo server."})
         if path.endswith("/termproxy"):
-            return self._send(200, {"data": {"port": 5900, "ticket": "DEMO", "user": "root@pam", "upid": upid("vncproxy", path.split("/")[3], int(time.time()))}})
+            return self._send(200, {"data": {"port": 5900, "ticket": "DEMO", "user": "root@pam", "upid": upid("vncproxy", path.split("/")[3] if path.count("/") > 2 else "", int(time.time()))}})
         if docker_vm_write(self.command, path, {**q, **form}):
             time.sleep(1)
         else:

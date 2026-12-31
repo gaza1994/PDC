@@ -117,11 +117,24 @@ public sealed class McpPipeServer(string name, McpHost host, Func<Func<Task>, Ta
         try
         {
             if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid)) return "";
-            using var bridge = Process.GetProcessById((int)pid);
-            if (NtQueryInformationProcess(bridge.Handle, 0, out var info, Marshal.SizeOf<BasicInfo>(), out _) != 0) return bridge.MainModule?.FileName ?? "";
-            using var parent = Process.GetProcessById((int)info.Parent);
-            // Numbers are used again: a "parent" that's younger isn't the one that started it.
-            return parent.StartTime <= bridge.StartTime ? parent.MainModule?.FileName ?? "" : "";
+            var found = "";
+            // Many apps start it through a command prompt, which says nothing about the app.
+            for (var i = 0; i < 3; i++)
+            {
+                using var child = Process.GetProcessById((int)pid);
+                if (NtQueryInformationProcess(child.Handle, 0, out var info, Marshal.SizeOf<BasicInfo>(), out _) != 0) break;
+                try
+                {
+                    using var parent = Process.GetProcessById((int)info.Parent);
+                    // Numbers are used again: a "parent" that's younger isn't the one that started it.
+                    if (parent.StartTime > child.StartTime) break;
+                    found = parent.MainModule?.FileName ?? "";
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { break; }
+                if (!Path.GetFileName(found).Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)) break;
+                pid = (uint)info.Parent;
+            }
+            return found;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return ""; }
     }

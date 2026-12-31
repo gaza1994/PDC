@@ -19,10 +19,15 @@
 .EXAMPLE
     .\build\release.ps1 -UpdateSource F:\pdc-releases
     Installed copies take updates from a folder instead (handy for testing an update locally).
+
+.EXAMPLE
+    .\build\release.ps1 -Version 0.0.1 -Releases $env:TEMP\pdc-try
+    Puts the result somewhere else, to try the build without touching releases\.
 #>
 param(
     [string]$Version,
-    [string]$UpdateSource
+    [string]$UpdateSource,
+    [string]$Releases
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +38,7 @@ if (-not $Version) {
     $Version = ([xml](Get-Content $csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
     if (-not $Version) { throw "No <Version> in $csproj; pass -Version." }
 }
-$releases = Join-Path $root 'releases'
+if (-not $Releases) { $Releases = Join-Path $root 'releases' }
 if (-not $UpdateSource) { $UpdateSource = 'https://github.com/gaza1994/PDC' }
 $publish = Join-Path $root 'artifacts\publish'
 
@@ -64,6 +69,14 @@ if (-not (Test-Path (Join-Path $publish 'pdc-term.exe'))) {
     if ($LASTEXITCODE) { throw 'dotnet publish (pdc-term) failed.' }
 }
 
+# pdc-mcp.exe (what AI apps start) goes in as one file on its own: PDC copies it out of its folder
+# before use, so an AI app that has it open can't stop PDC from updating.
+Remove-Item (Join-Path $publish 'pdc-mcp.*') -Force
+dotnet publish (Join-Path $root 'src\Pdc.Mcp') -c Release -r win-x64 "-p:Version=$Version" -p:PdcMcpSingle=true -o (Join-Path $root 'artifacts\mcp')
+if ($LASTEXITCODE) { throw 'dotnet publish (pdc-mcp) failed.' }
+Copy-Item (Join-Path $root 'artifacts\mcp\pdc-mcp.exe') $publish -Force
+if (Test-Path (Join-Path $publish 'pdc-mcp.dll')) { throw 'pdc-mcp has to be one file.' }
+
 # 2. Pack with Velopack: installer, full package and (from the second release on) a delta.
 #    The package id is not "PDC": Velopack installs to %LOCALAPPDATA%\<id> and removes that folder
 #    on uninstall, and %LOCALAPPDATA%\PDC holds PDC's settings and logs.
@@ -78,10 +91,10 @@ try {
     $env:TEMP = $vpkTemp; $env:TMP = $vpkTemp
     dotnet vpk pack --packId PVEDesktopClient --packVersion $Version --packDir $publish `
         --mainExe PDC.exe --packTitle 'PDC' --runtime win-x64 `
-        --icon (Join-Path $root 'src\Pdc.App\Assets\pdc.ico') --outputDir $releases
+        --icon (Join-Path $root 'src\Pdc.App\Assets\pdc.ico') --outputDir $Releases
     if ($LASTEXITCODE) { throw 'vpk pack failed.' }
 }
 finally { Pop-Location }
 
 Write-Host ''
-Write-Host "Done. Installer: $(Join-Path $releases 'PVEDesktopClient-win-Setup.exe')" -ForegroundColor Green
+Write-Host "Done. Installer: $(Join-Path $Releases 'PVEDesktopClient-win-Setup.exe')" -ForegroundColor Green
