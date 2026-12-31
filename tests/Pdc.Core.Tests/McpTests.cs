@@ -28,6 +28,9 @@ public sealed partial class McpTests : IDisposable
         public string WebStatus = "running", NextId = "105", TaskResult = "OK", WebConfig = """{"name":"web","cores":2,"memory":"2048","digest":"d1","scsi0":"fast:vm-101-disk-0,size=20G","description":"old notes","cipassword":"hunter2","ostype":"l26","agent":"enabled=1,fstrim_cloned_disks=1"}""";
         public string Snapshots = """[{"name":"clean","snaptime":1700000000,"description":"fresh"},{"name":"current"}]""";
         public bool Agent = true;
+        /// <summary>What "off" really is. The list always says it's stopped.</summary>
+        public string OffStatus = "stopped";
+        public int Uptime = 90000;
 
         public World()
         {
@@ -57,7 +60,7 @@ public sealed partial class McpTests : IDisposable
                 H.On("GET", Api + $"nodes/pve1/{g}/config", _ => (HttpStatusCode.OK, $$"""{"data":{{WebConfig}}}"""));
                 H.On("GET", Api + $"nodes/pve1/{g}/snapshot", _ => (HttpStatusCode.OK, $$"""{"data":{{Snapshots}}}"""));
                 H.On("GET", Api + $"nodes/pve1/{g}/pending", """{"data":[]}""");
-                H.On("GET", Api + $"nodes/pve1/{g}/status/current", _ => (HttpStatusCode.OK, $$"""{"data":{"status":"{{WebStatus}}"} }"""));
+                H.On("GET", Api + $"nodes/pve1/{g}/status/current", _ => (HttpStatusCode.OK, $$"""{"data":{"status":"{{(g == "qemu/103" ? OffStatus : g == "lxc/102" ? "running" : WebStatus)}}","uptime":{{Uptime}}} }"""));
                 foreach (var a in new[] { "start", "stop", "shutdown", "reboot" }) H.On("POST", Api + $"nodes/pve1/{g}/status/{a}", _ => { if (a is "stop" or "shutdown") WebStatus = "stopped"; return (HttpStatusCode.OK, $$"""{"data":"{{Upid}}"}"""); });
                 H.On("DELETE", Api + $"nodes/pve1/{g}", $$"""{"data":"{{Upid}}"}""");
                 H.On("PUT", Api + $"nodes/pve1/{g}/config", """{"data":null}""");
@@ -313,6 +316,25 @@ public sealed partial class McpTests : IDisposable
         (text, error) = await h.CallAsync(_app, "propose_job", job, Ct);
         Assert.True(error);
         Assert.Contains("turned off in the settings", text);
+    }
+
+    [Fact]
+    public async Task Goes_by_what_a_guest_is_now_as_the_list_lags_behind()
+    {
+        var w = new World { Agent = false, OffStatus = "running", Uptime = 4 };
+        var h = Host(w);
+        var run = A(new { guest = "off", script = "id", reason = "r" });
+        // Just started: it's not refused for being off, or for its agent not being up yet.
+        var (text, error) = await h.CallAsync(_app, "run_in_vm", run, Ct);
+        Assert.False(error, text);
+        w.Agent = true;
+        await Yes(h, h.Entries[0]);
+        Assert.Equal(EntryState.Done, h.Entries[0].State);
+        Assert.False((await h.CallAsync(_app, "stop_guest", A(new { guest = "off", reason = "r" }), Ct)).Error);
+        Assert.Contains("already running", (await h.CallAsync(_app, "start_guest", A(new { guest = "off", reason = "r" }), Ct)).Text);
+        // Up for a long time without an agent: that won't change by waiting.
+        (w.Agent, w.Uptime) = (false, 90000);
+        Assert.Contains("isn't answering", (await h.CallAsync(_app, "run_in_vm", run, Ct)).Text);
     }
 
     [Fact]

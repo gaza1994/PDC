@@ -38,7 +38,12 @@ public sealed partial class McpPlanner(IMcpWorld world)
         public HashSet<int> New { get; } = [];
         /// <summary>What a new guest is a copy of.</summary>
         public Dictionary<int, Guest> CopyOf { get; } = [];
-        public void Set(Guest g) { Guests.RemoveAll(x => x.VmId == g.VmId); Guests.Add(g); }
+        public void Set(Guest g) { Known.Add(g.VmId); Put(g); }
+        public void Put(Guest g) { Guests.RemoveAll(x => x.VmId == g.VmId); Guests.Add(g); }
+        /// <summary>Those whose state was asked for, or is set by an earlier step.</summary>
+        public HashSet<int> Known { get; } = [];
+        /// <summary>Those that are on right now, whatever earlier steps will do.</summary>
+        public HashSet<int> On { get; } = [];
     }
 
     /// <summary>A cloud image and the user it lets in.</summary>
@@ -97,7 +102,16 @@ public sealed partial class McpPlanner(IMcpWorld world)
 
     private static string What(Guest g) => $"{(g.Type == GuestType.Lxc ? "container" : "VM")} {(g.Name.Length > 0 ? AiText.Line(g.Name) : "")} ({g.VmId})".Replace("  ", " ");
 
-    private async Task<Guest> FindAsync(ToolArgs a, Future f, CancellationToken ct) => await _look.FindAsync(a.Str("guest")!, f.Guests, ct);
+    private async Task<Guest> FindAsync(ToolArgs a, Future f, CancellationToken ct)
+    {
+        var g = await _look.FindAsync(a.Str("guest")!, f.Guests, ct);
+        if (!f.Known.Add(g.VmId)) return g;
+        // PVE's list is several seconds behind, so one that has just started or stopped looks as it was before.
+        try { var live = await Client.GetGuestStatusAsync(g, ct); g = g with { Status = live.Status, Uptime = live.Uptime }; f.Put(g); }
+        catch (PveApiException) { /* the list will have to do */ }
+        if (g.IsRunning) f.On.Add(g.VmId);
+        return g;
+    }
 
     private static string NewName(string name, Future f)
     {
@@ -630,8 +644,9 @@ public sealed partial class McpPlanner(IMcpWorld world)
             var cfg = await Client.GetConfigAsync(like, ct);
             windows = cfg.GetValueOrDefault("ostype", "").StartsWith('w');
             // While it's off nothing can answer, so all there is to go on is its settings. The step waits for the agent.
-            var on = like == g && (await Client.GetGuestsAsync(ct)).Any(x => x.VmId == g.VmId && x.IsRunning);
-            if (!on)
+            // The same goes for one that has only just started.
+            var up = f.On.Contains(g.VmId) && !(g.Uptime is > 0 and < 300 && AgentOn(cfg));
+            if (!up)
             {
                 if (!AgentOn(cfg)) throw new McpProblem($"The guest agent is turned off in the settings of {like.Name}, so PDC can't run anything in {(like == g ? "it" : "a copy of it")}. The user needs to turn it on under Options and have qemu-guest-agent installed in it.");
             }
