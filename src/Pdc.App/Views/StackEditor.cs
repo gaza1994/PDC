@@ -82,8 +82,11 @@ internal sealed partial class StackEditor
         _envPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _envPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         BuildEnvPane();
-        var files = new Border { Padding = new Thickness(10, 8, 10, 8), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(0, 0, 0, 1), Child = Buttons(_yamlTab, _envTab) };
-        _source = new Border { Style = Ui.Style("PdcCard"), Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top, Child = Stacked(0, files, _yamlScroll, _envPane) };
+        var tabs = new Grid();
+        tabs.Children.Add(Buttons(_yamlTab, _envTab));
+        StartFind(tabs);
+        var files = new Border { Padding = new Thickness(10, 8, 10, 8), BorderBrush = Ui.Brush("PdcBorderBrush"), BorderThickness = new Thickness(0, 0, 0, 1), Child = tabs };
+        _source = new Border { Style = Ui.Style("PdcCard"), Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top, Child = Stacked(0, files, _findBar, _yamlScroll, _envPane) };
         _yamlTab.Click += (_, _) => File(env: false);
         _envTab.Click += (_, _) => File(env: true);
         File(env: false);
@@ -135,6 +138,8 @@ internal sealed partial class StackEditor
     {
         _yamlScroll.Visibility = env ? Visibility.Collapsed : Visibility.Visible;
         _envPane.Visibility = env ? Visibility.Visible : Visibility.Collapsed;
+        if (env) _findBar.Visibility = Visibility.Collapsed;
+        _findButton!.Visibility = env ? Visibility.Collapsed : Visibility.Visible;
         Ui.Highlight(_yamlTab, !env);
         Ui.Highlight(_envTab, env);
     }
@@ -234,6 +239,7 @@ internal sealed partial class StackEditor
         if (e.Key == Windows.System.VirtualKey.Shift) return;
         var leaving = _leaving;
         _leaving = e.Key == Windows.System.VirtualKey.Escape;
+        if (_leaving && Finding) { CloseFind(); e.Handled = true; return; }
         string? put = null;
         if (e.Key == Windows.System.VirtualKey.Tab)
         {

@@ -53,7 +53,7 @@ internal sealed class LogView
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _note.VerticalAlignment = VerticalAlignment.Center;
         bar.Children.Add(stack ? _chips : _note);
-        Put(bar, 1, Buttons(stack ? _note : null, search, _pause, terminal is null ? null : Ui.Button("Open in terminal", () => { terminal(); return Task.CompletedTask; })));
+        Put(bar, 1, Buttons(stack ? _note : null, search, Copying.Button(Copied, "Copies the log, or only the lines that match your search"), _pause, terminal is null ? null : Ui.Button("Open in terminal", () => { terminal(); return Task.CompletedTask; })));
         View = new Border { Style = Ui.Style("PdcCard"), Padding = new Thickness(0), Child = Stacked(0, bar, _scroll) };
         _tick.Tick += (_, _) => DockerUi.Safely(Take);
         Note();
@@ -152,13 +152,18 @@ internal sealed class LogView
         }
     }
 
+    private static string When(DateTime at) => at.Date == DateTime.Today ? at.ToString("HH:mm:ss") : at.ToString("d MMM HH:mm:ss");
+
+    /// <summary>Every line that matches, including ones too far back to be on screen.</summary>
+    private string Copied() => string.Join("\n", _lines.Where(Wanted).Select(l => string.Join("  ", new[] { l.At is { } at ? When(at) : "", l.Who, l.Text }.Where(x => x.Length > 0))));
+
     private string Colour(string who) => Colours[Math.Max(0, _names.IndexOf(who)) % Colours.Length];
 
     private Paragraph Line(DockerLogLine l)
     {
         var p = new Paragraph();
         void Add(string text, string brush) => p.Inlines.Add(new Run { Text = text, Foreground = Ui.Brush(brush) });
-        if (l.At is { } at) Add((at.Date == DateTime.Today ? at.ToString("HH:mm:ss") : at.ToString("d MMM HH:mm:ss")) + "  ", "PdcTextTertiaryBrush");
+        if (l.At is { } at) Add(When(at) + "  ", "PdcTextTertiaryBrush");
         if (l.Who.Length > 0) Add(l.Who + "  ", Colour(l.Who));
         Add(l.Text, l.Level switch { LogLevel.Error => "PdcDangerBrush", LogLevel.Warning => "PdcLxcBrush", _ => "PdcTextBrush" });
         return p;
