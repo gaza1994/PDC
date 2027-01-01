@@ -213,10 +213,14 @@ public sealed class TextSection
         var text = new TextBlock { Style = Ui.Style("PdcMono"), FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.NoWrap, Padding = new Thickness(0, 0, 18, 18) };
         var scroll = new ScrollViewer { Content = text, Height = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Auto };
         IReadOnlyList<string> lines = [];
-        void Render()
+        IReadOnlyList<string> Shown()
         {
             var q = filter.Text.Trim();
-            var shown = q.Length == 0 ? lines : lines.Where(l => l.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            return q.Length == 0 ? lines : lines.Where(l => l.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        void Render()
+        {
+            var shown = Shown();
             text.Text = shown.Count == 0 ? "(nothing)" : string.Join("\n", shown);
             if (Tail) scroll.DispatcherQueue.TryEnqueue(() => scroll.ChangeView(null, scroll.ScrollableHeight, null, true));
         }
@@ -232,6 +236,7 @@ public sealed class TextSection
         head.Children.Add(new TextBlock { Text = Title.ToUpperInvariant(), Style = Ui.Style("PdcCaps"), VerticalAlignment = VerticalAlignment.Center });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(filter);
+        buttons.Children.Add(Copying.Button(() => string.Join("\n", Shown()), "Copies the log, or only the lines that match the filter"));
         buttons.Children.Add(Ui.Button("↻", Reload, tip: "Refresh"));
         head.Children.Add(buttons);
         panel.Children.Add(head);

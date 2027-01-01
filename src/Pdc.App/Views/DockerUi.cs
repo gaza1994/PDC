@@ -252,7 +252,7 @@ internal static class DockerUi
         var dlg = new ContentDialog
         {
             XamlRoot = root, Title = title, CloseButtonText = "Hide", DefaultButton = ContentDialogButton.None, RequestedTheme = ElementTheme.Dark,
-            Content = Stacked(12, Buttons(Ui.Ring(), Ui.Label("You can hide this. It carries on.")), scroll),
+            Content = Stacked(12, Buttons(Ui.Ring(), Ui.Label("You can hide this. It carries on."), Copying.Button(() => string.Join("\n", lines), "Copies everything it has said so far")), scroll),
         };
         dlg.Resources["ContentDialogMaxWidth"] = 720.0;
         var job = work(l => ui.TryEnqueue(() =>

@@ -1,3 +1,4 @@
+using Pdc.App.Views.Kit;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -128,6 +129,8 @@ public static class Dialogs
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         var dlg = Create(root, title, scroll, "Close", null);
+        dlg.SecondaryButtonText = "Copy";
+        dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; dlg.SecondaryButtonText = Copying.Copy(text); }; // stays open
         dlg.Resources["ContentDialogMaxWidth"] = 960.0;
         await dlg.ShowAsync();
     }
