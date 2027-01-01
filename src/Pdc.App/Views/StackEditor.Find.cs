@@ -1,5 +1,7 @@
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -39,6 +41,11 @@ internal sealed partial class StackEditor
             Small("\uE70D", "Next match (Enter)", () => Find(1)),
             Small("\uE711", "Close (Esc)", CloseFind)));
         _findBar.Child = bar;
+        // From the arrows too; the find box and the file see to their own keys.
+        _findBar.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; CloseFind(); } };
+        AutomationProperties.SetName(_find, "Find in compose.yaml");
+        AutomationProperties.SetLiveSetting(_found, AutomationLiveSetting.Polite);
+        _yaml.SelectionHighlightColor = (SolidColorBrush)Ui.Brush("PdcMatchBrush");
         // The match stays highlighted while the cursor is in the find box.
         _yaml.SelectionHighlightColorWhenNotFocused = (SolidColorBrush)Ui.Brush("PdcClearBrush");
 
@@ -70,7 +77,7 @@ internal sealed partial class StackEditor
     {
         var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 11 }, Style = Ui.Style("PdcButton"), Padding = new Thickness(8, 7, 8, 7) };
         ToolTipService.SetToolTip(b, tip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
+        AutomationProperties.SetName(b, tip);
         b.Click += (_, _) => Safely(act);
         return b;
     }
@@ -82,7 +89,7 @@ internal sealed partial class StackEditor
         // Words picked out in the file are usually what you're looking for.
         var picked = _yaml.FocusState != FocusState.Unfocused ? _yaml.SelectedText.Trim(' ') : ""; // double-clicking a word takes the space after it too
         _findBar.Visibility = Visibility.Visible;
-        _yaml.SelectionHighlightColorWhenNotFocused = (SolidColorBrush)Ui.Brush("PdcAccentBrush");
+        _yaml.SelectionHighlightColorWhenNotFocused = (SolidColorBrush)Ui.Brush("PdcMatchBrush");
         if (picked.Length > 0 && !picked.Contains('\r') && picked != _find.Text) _find.Text = picked; // finds it too
         else Find(0);
         _root.UpdateLayout();
@@ -118,6 +125,10 @@ internal sealed partial class StackEditor
     {
         var hits = TextFind.All(_yaml.Text, _find.Text);
         var at = _yaml.SelectionLength == _find.Text.Length ? hits.ToList().IndexOf(_yaml.SelectionStart) : -1;
-        _found.Text = _find.Text.Length == 0 ? "" : hits.Count == 0 ? "No matches" : at >= 0 ? $"{at + 1} of {hits.Count}" : $"{hits.Count} match{(hits.Count == 1 ? "" : "es")}";
+        var said = _find.Text.Length == 0 ? "" : hits.Count == 0 ? "No matches" : at >= 0 ? $"{at + 1} of {hits.Count}" : $"{hits.Count} match{(hits.Count == 1 ? "" : "es")}";
+        if (said == _found.Text) return;
+        _found.Text = said;
+        // Screen readers only speak a live region when told it changed.
+        if (said.Length > 0) FrameworkElementAutomationPeer.CreatePeerForElement(_found)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 }

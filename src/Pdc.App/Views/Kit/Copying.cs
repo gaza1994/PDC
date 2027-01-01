@@ -30,9 +30,16 @@ public static class Copying
     {
         var b = new Button { Content = "Copy", Style = Ui.Style("PdcButton"), Padding = new Thickness(10, 4, 10, 4) };
         ToolTipService.SetToolTip(b, tip);
-        var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        back.Tick += (_, _) => { back.Stop(); b.Content = "Copy"; };
-        b.Click += (_, _) => { b.Content = Copy(text()); back.Stop(); back.Start(); };
+        var press = Press(text, said => b.Content = said);
+        b.Click += (_, _) => press();
         return b;
+    }
+
+    /// <summary>What a Copy button does: copies, shows how it went, and goes back to "Copy" after a moment.</summary>
+    public static Action Press(Func<string> text, Action<string> show)
+    {
+        var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        back.Tick += (_, _) => { back.Stop(); show("Copy"); };
+        return () => { show(Copy(text())); back.Stop(); back.Start(); };
     }
 }

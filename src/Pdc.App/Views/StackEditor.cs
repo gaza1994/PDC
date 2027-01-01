@@ -239,6 +239,7 @@ internal sealed partial class StackEditor
         if (e.Key == Windows.System.VirtualKey.Shift) return;
         var leaving = _leaving;
         _leaving = e.Key == Windows.System.VirtualKey.Escape;
+        if (_leaving && Finding) { CloseFind(); e.Handled = true; return; }
         string? put = null;
         if (e.Key == Windows.System.VirtualKey.Tab)
         {
